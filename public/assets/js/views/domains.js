@@ -231,26 +231,33 @@ export async function renderDomains(root) {
       );
     }
 
-    // ---- the diagnosis list: every check, its verdict, its fix
+    // ---- the diagnosis list: deterministic findings from the server's real
+    // rows (v3.2.5), then the live DNS verdicts — every line names its fix
     const diag = h('div', { class: 'dom-details__diag' });
     function drawDiag() {
-      clear(diag);
+      clear(diag).append(h('div', { class: 'small muted', style: { padding: '6px 2px' } }, t('loading')));
       const v = (ok, txt, fix, warn) => diag.append(h('div', { class: `diag-line ${ok === true ? 'is-ok' : ok === null || warn ? 'is-warn' : 'is-bad'}` },
         h('span', { class: 'diag-line__icn' }, icon(ok === true ? 'check' : warn || ok === null ? 'info' : 'x')),
         h('div', {}, h('b', {}, txt), fix ? h('span', { class: 'small muted' }, fix) : '')));
-
-      const regDone = d.status === 'verified' || d.status === 'unverified';
-      v(regDone, t('diagReg'), regDone ? '' : t('diagRegFix'));
-      if (!regDone) return;
-      v(!!d.active, t('diagActive'), d.active ? '' : t('diagActiveFix'));
-      v(!!d.catch_all, t('diagCatch'), d.catch_all ? '' : t('diagCatchFix'));
-      if (lastCheck) {
-        v(lastCheck.mx_ok && lastCheck.mx_cloudflare, t('diagMx'), lastCheck.mx_ok && lastCheck.mx_cloudflare ? '' : t('diagMxFix'));
-        v(lastCheck.spf_ok && lastCheck.spf_cloudflare, t('diagSpf'), lastCheck.spf_ok && lastCheck.spf_cloudflare ? '' : t('diagSpfFix'));
-      } else {
-        v(null, t('diagDnsPending'), t('diagDnsPendingFix'), true);
-      }
-      v(!!d.last_mail, t('diagFlow'), d.last_mail ? t('diagFlowOk').replace('{t}', timeAgo(d.last_mail, t)) : t('diagFlowFix'), !d.last_mail);
+      const faNums = (s) => lang === 'fa' ? String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(s);
+      api.get(`/api/addresses/domains/${d.id}/diagnostics`).then((r) => {
+        clear(diag);
+        if (!r?.ok) { v(null, t('error'), '', true); return; }
+        for (const it of (r.items ?? [])) {
+          let txt = t(it.code) || it.code;
+          if (it.params) {
+            for (const [k, val] of Object.entries(it.params)) {
+              txt = txt.replaceAll(`{${k}}`, k === 'n' && lang === 'fa' ? faNums(val) : String(val));
+            }
+          }
+          v(it.level === 'ok', txt, '', it.level !== 'ok');
+        }
+        // the live DNS verdicts ride below the row facts
+        if (lastCheck) {
+          v(lastCheck.mx_ok && lastCheck.mx_cloudflare, t('diagMx'), lastCheck.mx_ok && lastCheck.mx_cloudflare ? '' : t('diagMxFix'));
+          v(lastCheck.spf_ok && lastCheck.spf_cloudflare, t('diagSpf'), lastCheck.spf_ok && lastCheck.spf_cloudflare ? '' : t('diagSpfFix'));
+        }
+      }).catch(() => { clear(diag); v(null, t('error'), '', true); });
     }
     drawDiag();
 

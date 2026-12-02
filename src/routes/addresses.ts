@@ -193,6 +193,70 @@ app.get('/domains/:id/dns-check', requireAdmin, async (c) => {
   }
 });
 
+// ---------- deterministic domain diagnostics (v3.2.5) ----------
+// every message is computed from REAL rows — the wizard stage, the active
+// and catch-all switches, the mailbox count, the last arrival. Each finding
+// names its fix; the frontend speaks both languages through i18n codes, so
+// the rules themselves are language-free and unit-testable.
+export type DomainDiagInput = {
+  status: string | null; stage: number | null; active: number;
+  catch_all: number; address_count: number; last_mail_at: number | null;
+};
+export type DiagItem = { code: string; level: 'ok' | 'info' | 'warn' | 'err'; params?: Record<string, string | number> };
+
+export function domainDiagnosis(d: DomainDiagInput, firstAddress = ''): DiagItem[] {
+  const items: DiagItem[] = [];
+  if (d.status === 'draft') {
+    items.push({ code: 'diagDraft', level: 'warn' });
+    return items;
+  }
+  if (d.status === 'verifying') {
+    items.push({ code: 'diagVerifying', level: 'warn' });
+    return items;
+  }
+  if (!d.active) {
+    items.push({ code: d.status === 'verified' ? 'diagInactive' : 'diagNotActive', level: 'warn' });
+    return items;
+  }
+  if (!d.address_count) {
+    items.push({ code: 'diagNoMailboxes', level: 'warn' });
+    return items;
+  }
+  if (!d.catch_all) {
+    items.push({ code: 'diagNoCatchAll', level: 'info' });
+  }
+  if (!d.last_mail_at) {
+    items.push({ code: 'diagNoMailYet', level: 'info', params: { addr: firstAddress } });
+  } else {
+    const ageDays = Math.floor((now() - d.last_mail_at) / 86_400_000);
+    if (ageDays >= 2) {
+      items.push({ code: 'diagStale', level: 'warn', params: { n: ageDays } });
+    } else if (ageDays === 0) {
+      items.push({ code: 'diagHealthyToday', level: 'ok' });
+    } else {
+      items.push({ code: 'diagHealthy', level: 'ok', params: { n: ageDays } });
+    }
+  }
+  return items;
+}
+
+app.get('/domains/:id/diagnostics', requireOwner, async (c) => {
+  const id = c.req.param('id');
+  const dom = await c.env.DB.prepare(
+    'SELECT id, name, status, stage, active, catch_all FROM domains WHERE id = ?'
+  ).bind(id).first<{ id: string; name: string; status: string | null; stage: number | null; active: number; catch_all: number }>();
+  if (!dom) return c.json({ ok: false, error: 'not_found' }, 404);
+  const stats = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n, MAX(last_mail_at) AS last_mail, MIN(CASE WHEN kind = 'permanent' THEN address END) AS first_addr
+     FROM addresses WHERE domain_id = ?`
+  ).bind(id).first<{ n: number; last_mail: number | null; first_addr: string | null }>();
+  const items = domainDiagnosis({
+    status: dom.status, stage: dom.stage, active: dom.active,
+    catch_all: dom.catch_all, address_count: stats?.n ?? 0, last_mail_at: stats?.last_mail ?? null,
+  }, stats?.first_addr ?? '');
+  return c.json({ ok: true, domain: dom.name, items });
+});
+
 // ---------- addresses ----------
 
 app.get('/', requireUser, async (c) => {
