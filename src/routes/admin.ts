@@ -5,6 +5,7 @@ import { uid, now, clean, getSettings, setSetting, hashPassword, passwordStrong,
 import { requireAdmin, tokenFrom, clientIp, rateLimit } from '../auth';
 import { testProvider } from '../emailout';
 import { TABLES, EXPECTED } from '../tables';
+import { SCHEMA } from '../generated/schema';
 import { usage } from '../storage';
 
 const app = new Hono<AppEnv>();
@@ -431,6 +432,19 @@ app.post('/health/repair', requireAdmin, async (c) => {
         if (stmt.optional || /duplicate column|already exists/i.test(msg)) skipped.push(stmt.name);
         else return c.json({ ok: false, error: 'repair_failed', detail: msg.slice(0, 240), applied, skipped }, 500);
       }
+    }
+  }
+  // v3.2.5 — index drift gets repaired too: an install whose tables are
+  // complete but whose indexes never ran (the poll indexes of 0015, or any
+  // index dropped by hand) now gets every CREATE INDEX IF NOT EXISTS of the
+  // schema replayed — idempotent by design, a no-op when all are present.
+  for (const stmt of SCHEMA) {
+    if (!/^CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS/i.test(stmt.sql)) continue;
+    try { await env.DB.prepare(stmt.sql).run(); applied.push(stmt.name); }
+    catch (e) {
+      const msg = String((e as Error)?.message ?? e);
+      if (/already exists/i.test(msg)) skipped.push(stmt.name);
+      else return c.json({ ok: false, error: 'repair_failed', detail: msg.slice(0, 240), applied, skipped }, 500);
     }
   }
   return c.json({ ok: true, applied: applied.length, skipped: skipped.length });
