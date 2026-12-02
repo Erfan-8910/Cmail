@@ -52,11 +52,17 @@ function progressEnd() {
 async function request(method, path, body, opts = {}) {
   progressStart();
   try {
+    // v3.2.5 — the client can cancel (AbortController on navigation) and a
+    // hung GET can no longer pin the progress bar forever: 45 s ceiling on
+    // reads, passthrough signal everywhere (never on uploads — a 20 MB
+    // attachment on a slow line is allowed to take its time).
+    const signal = opts.signal ?? (method === 'GET' ? AbortSignal.timeout(45_000) : undefined);
     const res = await fetch(BASE + path, {
       method,
       headers: body ? { 'content-type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
+      signal,
       ...opts,
     });
     let data = null;
@@ -78,6 +84,14 @@ async function request(method, path, body, opts = {}) {
       throw err;
     }
     return data;
+  } catch (e) {
+    // an aborted read is the user's own navigation — silence, not an error
+    if (e?.name === 'AbortError' || e?.name === 'TimeoutError') {
+      const err = new Error(e.name === 'TimeoutError' ? 'timeout' : 'aborted');
+      err.code = e.name === 'TimeoutError' ? 'timeout' : 'aborted';
+      throw err;
+    }
+    throw e;
   } finally {
     progressEnd();
   }

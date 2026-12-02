@@ -6,6 +6,7 @@ import { invalidateAccounts } from '../app.js';
 
 const COLORS = { violet: '#a78bfa', sky: '#38bdf8', mint: '#34d399', amber: '#fbbf24', rose: '#fb7185' };
 let entries = [];
+let codesInFlight = false;   // v3.2.5 — one shared code refresher, never N
 let folders = [];
 let tick = null;
 let fscope = 'all';   // 'all' | 'none' | folder id (folders belong to the live account)
@@ -66,6 +67,7 @@ export async function renderVault(root) {
   // the vault opens on the account you are actually in — one account, one
   // room: its codes, its folders, nothing from any other account. switching
   // happens only in the avatar circle at the top of the page.
+  let loadSeq = 0;   // v3.2.5 — racing loads: only the newest writes state
   const addBtn = h('button', { class: 'btn btn--primary' });
   function refreshAddBtn() {
     clear(addBtn);
@@ -117,7 +119,30 @@ export async function renderVault(root) {
   tick = setInterval(() => {
     if (!document.body.contains(grid)) { clearInterval(tick); return; }
     updateRings();
+    // v3.2.5 — ONE shared refresher: every card used to run its own 1 s
+    // poller, so near expiry N cards fired N identical /api/totp/codes calls
+    // inside the same second (server load + battery). One tick, one fetch,
+    // one repaint of every code on the wall.
+    if (!codesInFlight && entries.some((x) => (x.remaining ?? 0) <= 1)) {
+      codesInFlight = true;
+      api.get('/api/totp/codes').then((r) => {
+        for (const c of r.codes ?? []) {
+          const entry = entries.find((x) => x.id === c.id);
+          if (entry) { entry.code = c.code; entry.remaining = c.remaining; }
+        }
+        repaintCodes();
+      }).catch(() => {}).finally(() => { codesInFlight = false; });
+    }
   }, 1000);
+
+  // repaint every code glyph in place from the in-memory entries
+  function repaintCodes() {
+    if (!grid?.isConnected) return;
+    for (const el of grid.querySelectorAll('.totp-code')) {
+      const entry = entries.find((x) => x.id === el.dataset.id);
+      if (entry) el.innerHTML = formatCode(entry.code ?? '', entry.digits);
+    }
+  }
 
   function drawIdChip() {
     clear(idChip);
@@ -150,6 +175,9 @@ export async function renderVault(root) {
   }
 
   async function load() {
+    // v3.2.5 — racing loads (account switches, quick filter taps) resolve in
+    // arrival order no more: only the newest request writes entries/folders
+    const seq = ++loadSeq;
     try {
       // codes and folders both ride on the live account — two rooms, two keys
       const sid = state.currentAddressId ?? '__none__';
@@ -157,13 +185,14 @@ export async function renderVault(root) {
         api.get(`/api/totp?address_id=${encodeURIComponent(sid)}`),
         api.get(`/api/totp/folders?address_id=${encodeURIComponent(sid)}`).catch(() => ({ folders: [] })),
       ]);
+      if (seq !== loadSeq) return;
       entries = r.entries ?? [];
       folders = fr.folders ?? [];
       drawIdChip();
       refreshAddBtn();
       drawFchips();
       draw();
-    } catch (e) { toast(errText(e), 'err'); }
+    } catch (e) { if (seq === loadSeq) toast(errText(e), 'err'); }
   }
 
   // folder manager: create, rename, delete — the user owns the grouping
@@ -311,20 +340,8 @@ export async function renderVault(root) {
       if (e.code) { await copyText(e.code); toast(t('codeCopied'), 'ok', 1400); }
     });
 
-    // periodic refresh per entry
-    const iv = setInterval(async () => {
-      if (!document.body.contains(card)) { clearInterval(iv); return; }
-      if ((e.remaining ?? 0) <= 1) {
-        try {
-          const r = await api.get('/api/totp/codes');
-          for (const c of r.codes ?? []) {
-            const entry = entries.find((x) => x.id === c.id);
-            if (entry) { entry.code = c.code; entry.remaining = c.remaining; }
-          }
-          codeEl.innerHTML = formatCode(e.code ?? '', e.digits);
-        } catch { /* ignore */ }
-      }
-    }, 1000);
+    // v3.2.5 — no per-card poller anymore: the single vault tick refreshes
+    // every expiring code together and repaintCodes() writes the glyphs
 
     return card;
   }

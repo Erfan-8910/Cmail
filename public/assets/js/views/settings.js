@@ -217,7 +217,9 @@ async function securityPane() {
         try {
           await api.put('/api/admin/settings', { login_username: next });
           toast(t('saved'), 'ok');
-          renderSettings(document.getElementById('app'));
+          // v3.2.5 — re-render only while still on settings: a direct call
+          // after navigation used to paint settings over the new view
+          if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'));
         } catch (e) { toast(errText(e), 'err'); }
       }, false);
       const box = document.querySelector('.modal')?.querySelector('.btn--danger, .btn--primary');
@@ -340,7 +342,7 @@ async function securityPane() {
               m.close();
               state.user.totp_enabled = 1;
               updateLockBadge(true);
-              renderSettings(document.getElementById('app'), 'security');
+              if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'), 'security');
             } catch (e) { toast(errText(e), 'err'); }
           } }, t('verify')),
         ],
@@ -365,7 +367,7 @@ async function securityPane() {
             m.close();
             state.user.totp_enabled = 0;
             updateLockBadge(false);
-            renderSettings(document.getElementById('app'), 'security');
+            if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'), 'security');
           } catch (e) { toast(errText(e), 'err'); }
         } }, t('disable2fa')),
       ],
@@ -428,7 +430,7 @@ async function devicesCard() {
           h('div', { class: 'dev-row__meta mono' }, `${s.ip || '—'} · ${timeAgo(s.created_at, t)}`)),
         s.current ? '' : h('button', { class: 'btn btn--sm btn--danger-ghost', onclick: () => confirmBox(t('devKickConfirm'), async () => {
           try {
-            await api.post('/api/admin/sessions/revoke', { created_at: s.created_at, ip: s.ip });
+            await api.post('/api/admin/sessions/revoke', { created_at: s.created_at, ip: s.ip, ...(s.user_id ? { user_id: s.user_id } : {}) });
             toast(t('devKicked'), 'ok', 1800);
             fill();
           } catch (e) { toast(errText(e), 'err'); }
@@ -725,7 +727,7 @@ async function sendingPane() {
           // refresh the boot status so the compose option appears right away
           state.setup = await api.get('/api/setup/status').catch(() => state.setup);
           toast(t('settingsSaved'), 'ok');
-          renderSettings(document.getElementById('app'));
+          if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'));
         } catch (e) { toast(errText(e), 'err'); }
       } }, t('saveSettings')),
       h('button', { class: 'btn', onclick: async () => {

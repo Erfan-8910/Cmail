@@ -467,7 +467,18 @@ export async function switchAccount(id) {
     state.unread = (state.addresses ?? []).find((a) => a.id === id)?.unread ?? state.unread;
     updateUnreadBadge();
   }
-  // repaint the avatar letter, then land on the mail space of that account
+  // repaint the avatar letter, then land on the mail space of that account.
+  // v3.2.5 — the previous account's OPEN LETTER must never survive the
+  // switch: the reader route is left, the open-mail caches are cleared and
+  // the panel lands on the NEW account's inbox (regression-tested).
+  if (changed) {
+    window.dispatchEvent(new CustomEvent('cmail:account-switched'));
+    const { page, arg } = currentRoute();
+    if (page === 'mail' && arg && arg.startsWith('m/')) { location.hash = '#/mail'; return; }
+    if (page === 'mail') route();
+    else location.hash = '#/mail';
+    return;
+  }
   const av = document.getElementById('acct-avatar');
   if (av) av.textContent = activeAvatarLetter();
   const { page } = currentRoute();
@@ -558,6 +569,10 @@ async function openSwitcher(anchor) {
   };
   place();
   const off = (e) => { if (!menu.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) closeSwitcher(); };
+  // v3.2.5 — the outside-click closer is remembered: closeSwitcher() now
+  // retires it, so opening the switcher N times can no longer stack N
+  // document-level click listeners that live forever
+  acctOff = off;
   setTimeout(() => document.addEventListener('click', off), 0);
   window.addEventListener('resize', closeSwitcher, { once: true });
 
@@ -592,8 +607,14 @@ async function openSwitcher(anchor) {
   place();
 }
 
+let acctOff = null;
 function closeSwitcher() {
-  if (acctMenuEl) { acctMenuEl.remove(); acctMenuEl = null; }
+  if (acctMenuEl) {
+    acctMenuEl.remove();
+    acctMenuEl = null;
+    if (acctOff) { document.removeEventListener('click', acctOff); acctOff = null; }
+    window.removeEventListener('resize', closeSwitcher);
+  }
 }
 
 // ---------- theme & accent ----------
@@ -637,8 +658,11 @@ export function setAccent(accent) {
 // the code — a stale cmail_bg key in localStorage is folded away on boot.
 
 // ---------- session keepalive (refresh unread badge + new-mail notify) ----------
-setInterval(async () => {
-  if (!state.user || pillbar.hidden) return;
+// v3.2.5 — the handle is kept so logout tears it down, and a hidden tab no
+// longer polls: the keepalive used to fire /me every 20 s even when the
+// page was buried in a background window all day.
+let keepaliveT = setInterval(async () => {
+  if (!state.user || pillbar.hidden || document.hidden) return;
   try {
     const r = await api.get('/api/auth/me');
     state.user = r.user;
@@ -717,6 +741,11 @@ export function updateUnreadBadge() {
   window.addEventListener('cmail:unauthorized', () => {
     const wasShare = state.user?.role === 'share';
     state.user = null;
+    // v3.2.5 — a signed-out tab forgets the previous user's world: cached
+    // account rows, list pages and palette results used to survive logout
+    // and greet the NEXT login with ≤30 s of the old user's data
+    window.dispatchEvent(new CustomEvent('cmail:account-switched'));
+    if (keepaliveT) { clearInterval(keepaliveT); keepaliveT = null; }
     if (!location.hash.startsWith('#/login')) {
       // a guest whose credential was revoked/expired gets its own honest line
       toast(wasShare ? t('shareEnded') : t('invalidCredentials'), 'err');
@@ -741,7 +770,7 @@ export function updateUnreadBadge() {
   });
   window.addEventListener('cmail:rerender', () => { if (!location.hash.includes('/status')) route(); });
   window.addEventListener('cmail:unread-changed', (e) => { state.unread = e.detail ?? 0; updateUnreadBadge(); });
-  window.addEventListener('hashchange', () => { console.log('[hashchange event]'); closeSwitcher(); route(); });
+  window.addEventListener('hashchange', () => { closeSwitcher(); route(); });
 
   // ⌘K / Ctrl+K — command palette · “/” focus mail search
   const kbdHandler = (e) => {

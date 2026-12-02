@@ -8,7 +8,7 @@
 // honest download stay within one thumb's reach; one player for the whole
 // panel, a new track takes the seat of the old one without tearing the bar.
 import { t, lang } from './i18n.js';
-import { h, icon, vibrate } from './ui.js';
+import { h, icon, vibrate, toast } from './ui.js';
 
 let el = null;        // the docked bar
 let audio = null;     // the element doing the work
@@ -41,6 +41,13 @@ export function closePlayer() {
   el = null; cur = null; list = null; idx = -1;
   setTimeout(() => dead?.remove(), 320);
   window.removeEventListener('keydown', escClose, true);
+  // the lock screen / hardware keys answer to nobody once the bar is gone
+  try {
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+    }
+  } catch { /* session unsupported */ }
 }
 
 function escClose(e) {
@@ -96,6 +103,29 @@ export function playTrack(opts) {
   const wantsPlay = opts.autoPlay !== false;
   if (wantsPlay) audio.play().catch(() => { /* the tap on the bar starts it */ });
   syncState();
+  setMediaSession();
+}
+
+// v3.2.5 — the Media Session API: lock-screen and hardware-key controls with
+// the song's real metadata. The bar was always one player for the whole
+// panel — now the OS knows it too (play/pause, prev/next, seek to/from).
+function setMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: fmtName(cur?.title ?? ''),
+      artist: cur?.subtitle ?? '',
+      album: 'Cmail',
+    });
+    navigator.mediaSession.setActionHandler('play', () => { audio?.play().catch(() => {}); });
+    navigator.mediaSession.setActionHandler('pause', () => { audio?.pause(); });
+    navigator.mediaSession.setActionHandler('previoustrack', () => { if (list && list.length > 1) stepTrack(-1); });
+    navigator.mediaSession.setActionHandler('nexttrack', () => { if (list && list.length > 1) stepTrack(1); });
+    navigator.mediaSession.setActionHandler('seekbackward', (d) => { if (audio) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
+    navigator.mediaSession.setActionHandler('seekforward', (d) => { if (audio) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); });
+    navigator.mediaSession.setActionHandler('seekto', (d) => { if (audio && d.seekTime != null && d.fastSeek !== true) audio.currentTime = d.seekTime; });
+    navigator.mediaSession.playbackState = audio?.paused ? 'paused' : 'playing';
+  } catch { /* a handler the platform does not know — fine */ }
 }
 
 // walk the playlist — direction ±1; every sound the letter brought
@@ -112,6 +142,7 @@ function stepTrack(dir) {
   paintTrack();
   audio.play().catch(() => { /* the user can tap play */ });
   vibrate(4);
+  setMediaSession();
 }
 
 function build(track) {
@@ -219,8 +250,13 @@ function build(track) {
     syncState(); paint();
     if (list && list.length > 1) stepTrack(1);
   });
-  // the track's duration is metadata — an error stays quiet, the bar stands
-  audio.addEventListener('error', () => { if (el?.isConnected) paint(); });
+  // a dead stream never stays mute and mysterious: the bar names the failure
+  // once per track (v3.2.5)
+  let errored = false;
+  audio.addEventListener('error', () => {
+    if (el?.isConnected) paint();
+    if (!errored && el?.isConnected) { errored = true; toast(t('playerError'), 'err', 3200); }
+  });
 
   paintTrack();
 }
@@ -235,6 +271,9 @@ function syncState() {
   el.classList.toggle('is-buffer', buffering);
   const playBtn = el.querySelector('.cmplayer__play');
   if (playBtn) playBtn.classList.toggle('is-playing', playing);
+  try {
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  } catch { /* session unsupported */ }
 }
 
 // the track-dependent chrome: title, download link, playlist counter + steps

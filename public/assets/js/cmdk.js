@@ -204,10 +204,18 @@ async function fetchEmailResults() {
       icn: 'mail',
       label: em.subject || '(no subject)',
       sub: `${em.from_name || em.from_addr} · ${em.preview || ''}`.slice(0, 70),
-      run: () => { location.hash = `#/mail/${em.id}`; },
+      run: () => { location.hash = `#/mail/m/${em.id}`; },
     }));
     render(false, hits.length ? [{ title: t('cmdkMail'), items: hits }] : []);
-  } catch { /* silent */ }
+  } catch {
+    // v3.2.5 — the failure is named, never a silent "no results": the palette
+    // shows one honest line so a dead network is not mistaken for an empty box
+    if (!back || !listEl) return;
+    clear(listEl);
+    items = [];
+    currentEmailGroups = [];
+    listEl.append(h('div', { class: 'cmdk__none' }, icon('search'), t('error')));
+  }
 }
 
 // ---------- rendering ----------

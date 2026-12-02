@@ -249,7 +249,9 @@ export function vibrate(ms = 8) {
 // ---------- toasts: dynamic island notes ----------
 // spring in, drain a quiet progress bar, hold while the pointer rests on
 // them, leave with the same spring — stacked, capped, RTL-aware.
-export function toast(msg, kind = 'info', ms = 2600) {
+// v3.2.5 — an optional ACTION: the undo toast ("Deleted · Undo") rides the
+// same island; the countdown bar is honest about the window the user has.
+export function toast(msg, kind = 'info', ms = 2600, action = null) {
   const box = document.getElementById('toasts');
   let gone = false, start = Date.now(), left = ms, timer = null;
   const close = () => {
@@ -263,6 +265,9 @@ export function toast(msg, kind = 'info', ms = 2600) {
   const el = h('div', { class: `toast toast--${kind}`, role: 'status' },
     h('span', { class: 'toast__icn', 'aria-hidden': 'true' }, icon(kind === 'ok' ? 'check' : kind === 'err' ? 'x' : 'info')),
     h('span', { class: 'toast__msg' }, msg),
+    action ? h('button', {
+      class: 'toast__act', onclick: (e) => { e.stopPropagation(); close(); try { action.fn(); } catch { /* the row is back, nothing else to do */ } },
+    }, action.label ?? t('undo')) : '',
     h('span', { class: 'toast__bar', style: { animationDuration: `${Math.max(1200, ms)}ms` }, 'aria-hidden': 'true' }),
     h('button', { class: 'toast__x', 'aria-label': t('close'), onclick: (e) => { e.stopPropagation(); close(); } }, icon('x')));
   arm(ms);
@@ -364,8 +369,10 @@ const liveClosers = new Set();
 
 export function closeAllOverlays() {
   for (const fn of [...liveClosers]) { try { fn(); } catch { /* already gone */ } }
-  // floating menus + account popovers die with the page too
-  document.querySelectorAll('.menu--float, .acct-menu, .glyph-picker-wrap.is-open')
+  // floating menus + account popovers die with the page too; the mail view
+  // registers its context menu closer so its window listeners retire with it
+  try { window.__cmailCloseCtx?.(); } catch { /* already closed */ }
+  document.querySelectorAll('.menu--float, .acct-menu, .glyph-picker-wrap.is-open, .ctxmenu')
     .forEach((m) => m.remove());
 }
 
@@ -426,7 +433,7 @@ export function dropdown(anchor, items) {
   const menu = h('div', { class: 'menu menu--float', role: 'menu' });
   for (const it of items) {
     if (it === '-') { menu.append(h('div', { class: 'menu__sep' })); continue; }
-    menu.append(h('a', { class: 'menu__item', href: it.href ?? '#', onclick: (e) => { if (it.fn) { e.preventDefault(); it.fn(); } menu.remove(); e.stopPropagation(); } },
+    menu.append(h('a', { class: 'menu__item', href: it.href ?? '#', onclick: (e) => { if (it.fn) { e.preventDefault(); it.fn(); } close(); e.stopPropagation(); } },
       it.icon ? icon(it.icon) : '', it.label, it.badge ? h('span', { class: 'addr-item__badge', style: { marginLeft: 'auto' } }, it.badge) : ''));
   }
   document.body.append(menu);
@@ -446,7 +453,16 @@ export function dropdown(anchor, items) {
     }
   };
   place();
-  const close = () => { menu.remove(); document.removeEventListener('click', off); window.removeEventListener('resize', close); };
+  // v3.2.5 — every exit path goes through close(): item taps and navigation
+  // used to bare-remove() the node and leave the document/resize listeners
+  // behind (one stray listener per open, self-healing only on the next click)
+  const close = () => {
+    liveClosers.delete(close);
+    menu.remove();
+    document.removeEventListener('click', off);
+    window.removeEventListener('resize', close);
+  };
+  liveClosers.add(close);
   const off = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('click', off), 0);
   window.addEventListener('resize', close);
