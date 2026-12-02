@@ -1,6 +1,7 @@
 // Cmail — auth routes: login / 2FA login / me / password / account TOTP
 // Single-user ecosystem: one account exists, created on first visit.
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import type { Env, AppEnv, SessionUser } from '../util';
 import {
   usernameValid, passwordStrong, hashPassword, verifyPassword, needsRehash, uid, now,
@@ -14,6 +15,46 @@ import { randomSecret, verifyTotp, verifyTotpStep, buildOtpauthUri } from '../to
 import { renderSVG } from 'uqr';
 
 const app = new Hono<AppEnv>();
+
+// v3.2.6 — the unread counter behind ?address_id: the top bar's badge speaks
+// for the OPENED mailbox, so /me counts only that address — and only incoming
+// mail (outgoing rows are born read, but a legacy database may disagree, and
+// the badge never again says what the user cannot see). An address the user
+// does not own (or a database the direction column never reached) falls back
+// to the honest user-wide count. Share guests intersect the scope with the
+// mailboxes their credential can actually see.
+async function scopedUnread(c: Context<AppEnv>, userId: string, scopeId: string): Promise<number> {
+  const incomingGuard = ' AND direction != \'out\'';
+  const attempt = async (sql: string, bind: unknown[]): Promise<number | null> => {
+    try {
+      const r = await c.env.DB.prepare(sql).bind(...bind).first<{ n: number }>();
+      return r?.n ?? 0;
+    } catch {
+      // a database the 0008 migration never reached has no direction column
+      try {
+        const r = await c.env.DB.prepare(sql.replace(incomingGuard, '')).bind(...bind).first<{ n: number }>();
+        return r?.n ?? 0;
+      } catch { return null; }
+    }
+  };
+  if (scopeId) {
+    const owned = await c.env.DB.prepare(
+      'SELECT id FROM addresses WHERE id = ? AND user_id = ?'
+    ).bind(scopeId, userId).first<{ id: string }>().catch(() => null);
+    if (owned) {
+      const n = await attempt(
+        `SELECT COUNT(*) AS n FROM emails WHERE address_id = ? AND is_read = 0${incomingGuard}`,
+        [scopeId]
+      );
+      if (n !== null) return n;
+    }
+  }
+  const n = await attempt(
+    `SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND is_read = 0${incomingGuard}`,
+    [userId]
+  );
+  return n ?? 0;
+}
 
 // v3.1.3 — unknown usernames and wrong passwords now cost the same. Without
 // the decoy, a fast 401 whispers "this username does not exist" while a slow
@@ -70,23 +111,36 @@ app.get('/me', requireUser, async (c) => {
       }
     };
     const [unread, starred, noted, last] = await Promise.all([
-      c.env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND is_read = 0').bind(u.id).first<{ n: number }>(),
+      scopedUnread(c, u.id, c.req.query('address_id') ?? ''),
       c.env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND starred = 1').bind(u.id).first<{ n: number }>(),
       c.env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND has_note = 1').bind(u.id).first<{ n: number }>(),
       lastMail() as Promise<{ id: string; from_name: string | null; from_addr: string; subject: string | null; received_at: number } | null>,
     ]);
-    return c.json({ ok: true, user: u, unread: unread?.n ?? 0, starred: starred?.n ?? 0, noted: noted?.n ?? 0, last_email: last ?? null, lock_mode: lockMode, session_locked: false });
+    return c.json({ ok: true, user: u, unread: unread ?? 0, starred: starred?.n ?? 0, noted: noted?.n ?? 0, last_email: last ?? null, lock_mode: lockMode, session_locked: false });
   }
-  // share guest: unread lives inside the shared mailboxes
+  // share guest: unread lives inside the shared mailboxes — and the badge
+  // still speaks for the OPENED mailbox when the query scopes to one the
+  // credential can actually see (v3.2.6). Incoming only, the same rule the
+  // owner's badge follows: a legacy unread outgoing row never joins.
   const guestAddrIds = (u.share?.address_ids?.length ? u.share.address_ids : [u.share?.address_id ?? '']).filter(Boolean);
-  let guestUnread = 0;
-  if (guestAddrIds.length) {
-    const ph = guestAddrIds.map(() => '?').join(',');
-    const unread = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM emails WHERE address_id IN (${ph}) AND is_read = 0`
-    ).bind(...guestAddrIds).first<{ n: number }>().catch(() => null);
-    guestUnread = unread?.n ?? 0;
-  }
+  const wanted = c.req.query('address_id') ?? '';
+  const scopedGuest = wanted && guestAddrIds.includes(wanted) ? [wanted] : guestAddrIds;
+  const guestAttempt = async (ids: string[]): Promise<number> => {
+    if (!ids.length) return 0;
+    const ph = ids.map(() => '?').join(',');
+    try {
+      const unread = await c.env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM emails WHERE address_id IN (${ph}) AND is_read = 0 AND direction != 'out'`
+      ).bind(...ids).first<{ n: number }>();
+      return unread?.n ?? 0;
+    } catch {
+      const unread = await c.env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM emails WHERE address_id IN (${ph}) AND is_read = 0`
+      ).bind(...ids).first<{ n: number }>().catch(() => null);
+      return unread?.n ?? 0;
+    }
+  };
+  const guestUnread = await guestAttempt(scopedGuest);
   // suspension rides on /me too — a guest mid-session learns about it on its
   // very next boot without waiting for the list endpoint. The flag is already
   // computed per-request inside getUserFromToken: manual suspension by the

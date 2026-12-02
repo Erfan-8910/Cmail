@@ -3025,10 +3025,11 @@ button.note-panel__head { cursor: pointer; }
 @keyframes spinOnce { to { transform: rotate(360deg); } }
 .modal--compose .modal__body { padding-bottom: 6px; }
 .modal--compose .modal__foot { align-items: center; }
-/* v3.0.0 — the compose footer is the SEND row: the send button LEADS the
-   row (the first thing the eye meets, RTL and LTR alike), the quiet cancel
-   follows, the draft note trails at the far end. A hairline separates the
-   row from the message body so it reads as its own piece of furniture. */
+/* v3.0.0 — the compose footer is the SEND row: the tools ride first, the
+   draft note follows, and the send key closes the row — the far END of the
+   reading direction in both languages (the WhatsApp/Telegram muscle memory:
+   LTR → right edge, RTL → left edge). A hairline separates the row from the
+   message body so it reads as its own piece of furniture. */
 .compose__foot {
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding-top: 12px; margin-top: 4px;
@@ -3042,11 +3043,16 @@ button.note-panel__head { cursor: pointer; }
   -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3);
   padding-bottom: calc(10px + var(--kb-h, 0px));
 }
-.compose__foot-note { margin-inline-start: auto; display: inline-flex; min-width: 0; }
+.compose__tools { order: 1; }
+.compose__foot-note { order: 2; margin-inline-start: auto; display: inline-flex; min-width: 0; }
+.compose__send { order: 3; margin-inline-start: 6px; }
 .compose__send {
   min-width: 132px; justify-content: center; padding-block: 10px; font-size: 14.5px;
   box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--acc) 60%, transparent);
 }
+/* the paper plane points where the message flies: mirrored in RTL */
+[dir='rtl'] .compose__send .icn svg,
+[dir='rtl'] .compose-fab .icn svg { transform: scaleX(-1); }
 
 /* ============================================================
    v3.2.0 — compose, the studio cut: attachment chips with live
@@ -4011,6 +4017,37 @@ button.att-card { cursor: pointer; color: var(--fg); }
   .att-card__meta b { max-width: 150px; }
 }
 
+/* ---------- v3.2.6 — the video card wears a real frame ---------- */
+.att-card--video { position: relative; overflow: hidden; }
+.att-card__thumb--video {
+  pointer-events: none; background: #0a0d0a; object-fit: cover;
+}
+.att-card__playflag {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, #060a08 62%, transparent);
+  color: #fff; backdrop-filter: blur(4px);
+  box-shadow: 0 4px 14px -4px rgba(0,0,0,.6);
+  pointer-events: none;
+}
+.att-card__playflag svg { width: 13px; height: 13px; fill: currentColor; stroke: none; margin-inline-start: 1px; }
+.att-card__meta--over {
+  position: absolute; inset-inline: 6px; bottom: 6px;
+  padding: 5px 8px; border-radius: 9px;
+  background: linear-gradient(0deg, color-mix(in srgb, #060a08 78%, transparent), transparent);
+  color: #fff; pointer-events: none;
+}
+.att-card__meta--over b { color: #fff; max-width: 100%; }
+.att-card__meta--over .faint { color: #ffffffb8; }
+.att-card__act--corner {
+  position: absolute; top: 8px; inset-inline-end: 8px;
+  width: 28px; height: 28px; border-radius: 9px;
+  background: color-mix(in srgb, #060a08 62%, transparent);
+  color: #fff; backdrop-filter: blur(4px);
+}
+.att-card__act--corner:hover { color: #fff; background: color-mix(in srgb, #060a08 78%, transparent); }
+
 /* ---------- the lightbox: a letter's pictures, edge to edge ---------- */
 .lightbox {
   position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column;
@@ -4019,10 +4056,11 @@ button.att-card { cursor: pointer; color: var(--fg); }
   opacity: 0; transition: opacity .24s var(--ease);
 }
 .lightbox.is-in { opacity: 1; }
-.lightbox__stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 26px; cursor: zoom-in; min-height: 0; }
+.lightbox__stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 26px; cursor: zoom-in; min-height: 0; touch-action: none; }
 .lightbox__frame { max-width: 100%; max-height: 100%; display: flex; }
-.lightbox__img { max-width: 100%; max-height: calc(100svh - 120px); object-fit: contain; border-radius: 10px; box-shadow: 0 22px 70px -22px rgba(0,0,0,.75); transition: transform .25s var(--spring); }
-.lightbox__img.is-zoom { transform: scale(1.55); cursor: zoom-out; }
+.lightbox__img { max-width: 100%; max-height: calc(100svh - 120px); object-fit: contain; border-radius: 10px; box-shadow: 0 22px 70px -22px rgba(0,0,0,.75); transition: transform .25s var(--spring), opacity .2s var(--ease); will-change: transform; }
+.lightbox__img.is-live { transition: opacity .2s var(--ease); }
+.lightbox__img.is-zoom { cursor: zoom-out; }
 .lightbox__bar {
   display: flex; align-items: center; gap: 10px; padding: 10px 16px;
   border-top: 1px solid var(--stroke); background: color-mix(in srgb, var(--panel) 82%, transparent);
@@ -4054,24 +4092,32 @@ button.att-card { cursor: pointer; color: var(--fg); }
   white-space: pre-wrap; word-break: break-word;
 }
 
-/* ---------- the Cmail audio player ---------- */
+/* ---------- the Cmail audio player (v3.2.6 — the Climind-W window) ----------
+   The bar hangs from the TOP edge, under the pill bar, and descends with a
+   spring. Its identity block is the expand key: tapping it unfolds the full
+   player window — a spinning artwork disc, a thumb-wide rail with the comet
+   knob, the queue, every control. The seek is commit-on-release: the finger
+   drags a preview, the stream moves once on the release, the paint loop is a
+   rAF clock. Logical properties everywhere, so RTL mirrors for free. */
 .cmplayer {
-  position: fixed; inset-inline: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 760;
+  position: fixed; top: calc(var(--shell-top, 76px) - 2px); inset-inline: 12px; z-index: 760;
   display: flex; align-items: center; gap: 10px;
-  padding: 9px 12px; border-radius: 16px;
+  padding: 9px 12px; border-radius: 18px;
   /* a mostly-solid mood surface — the player floats over the white letter
      body too, and pure glass goes light-on-light there (v3.2.2 walkthrough) */
   background: color-mix(in srgb, var(--bg) 93%, var(--panel-3));
   border: 1px solid color-mix(in srgb, var(--acc) 26%, var(--stroke));
   box-shadow: var(--shadow), 0 18px 50px -18px color-mix(in srgb, var(--acc) 40%, rgba(0,0,0,.5));
   -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
-  transform: translateY(130%) scale(.96); opacity: 0;
+  transform: translateY(-150%) scale(.97); opacity: 0;
   transition: transform .5s cubic-bezier(.22,1.45,.36,1), opacity .3s var(--ease);
-  max-width: 720px; margin-inline: auto;
+  max-width: 760px; margin-inline: auto;
   overflow: hidden; isolation: isolate;
 }
 .cmplayer.is-in { transform: translateY(0) scale(1); opacity: 1; }
-/* v3.2.3 — the Climind-W aurora: two slow hues breathing behind the glass,
+/* while the full window is open the bar steps back — same song, quieter face */
+.cmplayer.is-behind { opacity: .0; pointer-events: none; }
+/* v3.2.3 — the Climind aurora: two slow hues breathing behind the glass,
    waking up the moment the music plays */
 .cmplayer::before {
   content: ''; position: absolute; inset: -42%; z-index: -1;
@@ -4105,8 +4151,15 @@ button.att-card { cursor: pointer; color: var(--fg); }
 .cmplayer__play .icn:nth-child(2) { display: none !important; }
 .cmplayer__play.is-playing .icn:nth-child(1) { display: none !important; }
 .cmplayer__play.is-playing .icn:nth-child(2) { display: inline-flex !important; }
-.cmplayer__t { display: flex; flex-direction: column; min-width: 0; max-width: 200px; line-height: 1.3; }
-.cmplayer__t b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the opener: equalizer + title + counter as ONE expand key */
+.cmplayer__opener {
+  display: inline-flex; align-items: center; gap: 10px; min-width: 0;
+  flex: 0 1 auto; padding: 2px; border: 0; background: transparent; cursor: pointer;
+  border-radius: 10px; text-align: start; color: inherit; font: inherit;
+}
+.cmplayer__opener:hover .cmplayer__t b { color: var(--acc); }
+.cmplayer__t { display: flex; flex-direction: column; min-width: 0; max-width: 220px; line-height: 1.3; }
+.cmplayer__t b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .2s; }
 .cmplayer__sub { font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* v3.2.3 — the dancing equalizer: four bars that breathe with the sound,
    and stand still (honest, dimmed) the moment the music stops */
@@ -4147,26 +4200,47 @@ button.att-card { cursor: pointer; color: var(--fg); }
 }
 .cmplayer__vol.is-mute { opacity: .5; }
 /* v3.2.3 — the honest buffering pulse while the song finds its bytes */
-.cmplayer.is-buffer .cmplayer__play {
+.cmplayer.is-buffer .cmplayer__play,
+.cmx.is-buffer .cmx__play {
   animation: cmBuffer 1.1s ease-in-out infinite;
 }
 @keyframes cmBuffer {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 45%, transparent); }
   50%      { box-shadow: 0 0 0 7px transparent; }
 }
+/* the rail: wave track, buffered trail, glowing comet knob — one factory
+   wires every rail (bar + window) to the same commit-on-release gesture */
 .cmplayer__rail {
-  flex: 1; height: 22px; display: flex; align-items: center; cursor: pointer; min-width: 80px;
+  flex: 1; height: 24px; display: flex; align-items: center; cursor: pointer; min-width: 80px;
   position: relative; border-radius: 8px; touch-action: none;
 }
 .cmplayer__rail::before {
   content: ''; position: absolute; inset-inline: 0; height: 5px; border-radius: 4px;
   background: repeating-linear-gradient(90deg, var(--field) 0 3px, transparent 3px 5px);
 }
+.cmplayer__wave {
+  position: absolute; inset-inline: 0; height: 5px; border-radius: 4px; overflow: hidden;
+}
+.cmplayer__wave::after {
+  content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--buf, 0%);
+  background: color-mix(in srgb, var(--fg) 14%, transparent); border-radius: 4px;
+  transition: width .3s var(--ease);
+}
 .cmplayer__fill {
   position: absolute; inset-inline-start: 0; height: 5px; border-radius: 4px; width: 0%;
   background: linear-gradient(90deg, var(--acc), color-mix(in srgb, var(--acc) 55%, #b8ffdd));
   box-shadow: 0 0 12px -2px color-mix(in srgb, var(--acc) 70%, transparent);
 }
+.cmplayer__knob {
+  position: absolute; top: 50%; inset-inline-start: 0%; width: 11px; height: 11px; border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 38%, transparent), 0 1px 6px rgba(0,0,0,.45);
+  opacity: .95; transition: box-shadow .2s;
+}
+[dir='rtl'] .cmplayer__knob { transform: translate(50%, -50%); }
+.cmplayer__rail:active .cmplayer__knob,
+.cmplayer__rail:focus-visible .cmplayer__knob { box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 45%, transparent), 0 1px 8px rgba(0,0,0,.5); }
 .cmplayer__time { font-size: 10.5px; color: var(--faint); flex: none; }
 .cmplayer__speed {
   flex: none; font-size: 10.5px; font-weight: 700; padding: 5px 9px; border-radius: 9px;
@@ -4175,26 +4249,29 @@ button.att-card { cursor: pointer; color: var(--fg); }
 .cmplayer__speed:hover { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 40%, transparent); }
 .cmplayer__dl { color: var(--faint); text-decoration: none; }
 .cmplayer__dl:hover { color: var(--fg); background: var(--hover); }
-/* v3.2.3 mobile rethink — on phones the bar folds into a two-row card:
-   row 1 carries the play key, the dancing equalizer, the song + artist line
-   and the two quick actions; row 2 hands the seek a full thumb-wide wave
-   with a glowing knob, flanked by the playlist steps, the clock and speed.
-   The 700px cut also keeps small tablets from crushing the one-row bar. */
+.cmplayer__expand { color: var(--faint); }
+.cmplayer__expand:hover { color: var(--acc); background: var(--hover); }
+.cmplayer__expand svg { width: 14px; height: 14px; }
+
+/* v3.2.6 mobile rethink — on phones the card folds into two rows that hang
+   from the top: row 1 carries the play key, the opener (equalizer + song +
+   artist) and the quick actions; row 2 hands the seek a full thumb-wide wave. */
 @media (max-width: 700px), (max-width: 960px) and (max-height: 480px) {
   .cmplayer {
-    inset-inline: 10px; bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+    top: calc(var(--shell-top, 66px) + 2px); inset-inline: 10px;
     flex-wrap: wrap; column-gap: 8px; row-gap: 0;
     padding: 10px 12px 11px; border-radius: 20px; max-width: none;
   }
   /* row 1 — the identity line */
   .cmplayer__play { order: 1; width: 44px; height: 44px; }
   .cmplayer__play svg { width: 17px; height: 17px; }
-  .cmplayer__eq { order: 2; display: inline-flex; height: 18px; }
-  .cmplayer__t { order: 3; flex: 1 1 12px; max-width: none; }
+  .cmplayer__opener { order: 2; flex: 1 1 12px; }
+  .cmplayer__t { max-width: none; flex: 1 1 auto; }
   .cmplayer__t b { font-size: 13px; }
   .cmplayer__sub { display: block; font-size: 10.5px; }  /* the artist line rides along again */
-  .cmplayer__dl { order: 4; width: 38px; height: 38px; }
-  .cmplayer > .icon-btn:not(.cmplayer__dl) { order: 5; width: 38px; height: 38px; }  /* close */
+  .cmplayer__dl { order: 3; width: 38px; height: 38px; }
+  .cmplayer__expand { order: 4; width: 38px; height: 38px; }
+  .cmplayer > .icon-btn:not(.cmplayer__dl):not(.cmplayer__expand) { order: 5; width: 38px; height: 38px; }  /* close */
   .cmplayer__speed { order: 6; height: 38px; padding-block: 0; padding-inline: 10px; }
   /* row 2 — the thumb line: the playlist steps flank the wide wave */
   .cmplayer__rail { order: 7; flex: 1 1 calc(100% - 190px); min-width: 0; height: 30px; margin-top: 3px; }
@@ -4205,15 +4282,139 @@ button.att-card { cursor: pointer; color: var(--fg); }
   /* the counter and the volume fold away — hardware keys own loudness and
      the steps themselves tell which song is on */
   .cmplayer__count, .cmplayer__vol { display: none; }
-  /* a glowing knob rides the head of the fill — the song's own comet */
-  .cmplayer__fill::after {
-    content: ''; position: absolute; inset-inline-end: -5px; top: 50%;
-    transform: translateY(-50%); width: 11px; height: 11px; border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 38%, transparent), 0 1px 6px rgba(0, 0, 0, .45);
-    opacity: .95;
-  }
-  .cmplayer__rail:active .cmplayer__fill::after { transform: translateY(-50%) scale(1.3); }
+}
+
+/* ---------- the expanded window (the Climind-W full player) ---------- */
+.cmx-stage {
+  position: fixed; inset: 0; z-index: 780;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: calc(var(--shell-top, 76px) + 8px) 14px 24px;
+  pointer-events: none;
+}
+.cmx-back {
+  position: absolute; inset: 0; pointer-events: auto;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2);
+  opacity: 0; transition: opacity .32s var(--ease);
+}
+.cmx {
+  pointer-events: auto; position: relative;
+  width: min(420px, 100%); max-height: calc(100svh - var(--shell-top, 76px) - 28px);
+  overflow: auto; overscroll-behavior: contain;
+  border-radius: 26px; padding: 22px 22px 18px;
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  background: color-mix(in srgb, var(--bg) 88%, var(--panel-3));
+  border: 1px solid color-mix(in srgb, var(--acc) 28%, var(--stroke));
+  box-shadow: var(--shadow), 0 34px 90px -24px color-mix(in srgb, var(--acc) 45%, rgba(0,0,0,.55));
+  -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  transform-origin: 50% 0;
+  transform: translateY(-26px) scale(.9);
+  opacity: 0;
+  transition: transform .44s cubic-bezier(.22,1.4,.36,1), opacity .28s var(--ease);
+  isolation: isolate; overflow: hidden;
+}
+.cmx.is-in { transform: translateY(0) scale(1); opacity: 1; }
+.cmx-stage.is-in .cmx-back { opacity: 1; }
+/* the artwork disc: a vinyl that spins while the sound flows */
+.cmx__disc {
+  width: 148px; height: 148px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  background:
+    radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--acc) 52%, #ffffff10), transparent 58%),
+    conic-gradient(from 210deg, var(--acc-d, var(--acc)), var(--acc), color-mix(in srgb, var(--acc) 40%, #14190f), var(--acc-d, var(--acc)));
+  box-shadow: 0 18px 44px -14px color-mix(in srgb, var(--acc) 55%, transparent), inset 0 0 0 1px color-mix(in srgb, #ffffff14, transparent);
+  animation: cmSpin 9s linear infinite;
+  animation-play-state: paused;
+}
+.cmx.is-playing .cmx__disc { animation-play-state: running; }
+@keyframes cmSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cmx__disc { animation: none; } }
+.cmx__groove {
+  position: absolute; width: 108px; height: 108px; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #ffffff0a 0 2px, transparent 2px 5px);
+}
+.cmx__hole {
+  width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--bg) 82%, var(--panel-3));
+  color: var(--acc);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 30%, var(--stroke));
+}
+.cmx__hole svg { width: 20px; height: 20px; }
+.cmx__title { font-size: 15px; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx__sub { font-size: 11.5px; color: var(--faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx__railrow { display: flex; align-items: center; gap: 9px; width: 100%; }
+.cmx__clock, .cmx__remain { font-size: 10.5px; color: var(--faint); flex: none; min-width: 38px; }
+.cmx__remain { text-align: end; }
+.cmx__ctrls { display: flex; align-items: center; gap: 22px; margin-top: 2px; }
+.cmx__step {
+  width: 40px; height: 40px; border-radius: 14px; border: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--field); color: var(--fg); transition: all .18s var(--spring);
+}
+.cmx__step:hover { color: var(--acc); background: var(--hover); transform: translateY(-1px); }
+.cmx__step:active { transform: scale(.92); }
+.cmx__step svg { width: 16px; height: 16px; }
+.cmx__play {
+  width: 62px; height: 62px; border-radius: 50%; border: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--acc-l, var(--acc)), var(--acc-d, var(--acc)));
+  color: #0d130d;
+  box-shadow: 0 14px 30px -10px color-mix(in srgb, var(--acc) 65%, transparent);
+  transition: transform .18s var(--spring), filter .2s;
+}
+.cmx__play:hover { transform: scale(1.06); filter: brightness(1.08); }
+.cmx__play:active { transform: scale(.9); }
+.cmx__play svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
+.cmx__play .icn:nth-child(2) { display: none !important; }
+.cmx.is-playing .cmx__play .icn:nth-child(1) { display: none !important; }
+.cmx.is-playing .cmx__play .icn:nth-child(2) { display: inline-flex !important; }
+.cmx__tools { display: flex; align-items: center; gap: 12px; width: 100%; justify-content: center; }
+.cmx__vol { width: 110px; accent-color: var(--acc); background: transparent; cursor: pointer; }
+.cmx__vol.is-mute { opacity: .5; }
+.cmx__speed {
+  font-size: 11px; font-weight: 700; padding: 6px 11px; border-radius: 10px;
+  background: var(--field); border: 1px solid var(--stroke); color: var(--fg); cursor: pointer; transition: all .18s;
+}
+.cmx__speed:hover { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 40%, transparent); }
+/* the collapse key floats at the window's top corner */
+.cmx > .icon-btn { position: absolute; top: 12px; inset-inline-end: 12px; }
+.cmx > .icon-btn svg { transform: rotate(0deg); }
+/* the queue: the letter's audios, the playing one lit */
+.cmx__queue { width: 100%; margin-top: 2px; }
+.cmx__qhead { padding: 8px 4px 4px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+.cmx__qhead b { font-size: 12px; }
+.cmx__qlist { display: flex; flex-direction: column; gap: 3px; max-height: 168px; overflow: auto; }
+.cmx__qrow {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 8px 10px; border-radius: 12px; border: 0; cursor: pointer;
+  background: transparent; color: var(--fg); font: inherit; text-align: start;
+  transition: background .16s;
+}
+.cmx__qrow:hover { background: var(--hover); }
+.cmx__qrow.is-now { background: color-mix(in srgb, var(--acc) 14%, transparent); }
+.cmx__qnum { font-size: 10.5px; color: var(--faint); flex: none; min-width: 18px; }
+.cmx__qname { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx__qrow.is-now .cmx__qname { color: var(--acc); }
+.cmx__qeq { display: none; align-items: flex-end; gap: 2px; height: 12px; flex: none; }
+.cmx__qeq i { width: 2.5px; border-radius: 2px; background: var(--acc); transform-origin: bottom; }
+.cmx__qrow.is-now .cmx__qeq { display: inline-flex; }
+.cmx.is-playing .cmx__qeq i { animation: cmEq 1.05s ease-in-out infinite; }
+.cmx.is-playing .cmx__qeq i:nth-child(1) { height: 60%; animation-delay: 0s; }
+.cmx.is-playing .cmx__qeq i:nth-child(2) { height: 100%; animation-delay: .15s; }
+.cmx.is-playing .cmx__qeq i:nth-child(3) { height: 45%; animation-delay: .3s; }
+@media (prefers-reduced-motion: reduce) { .cmx.is-playing .cmx__qeq i { animation: none; } }
+/* the window on small phones: full width, tall disc stays humble */
+@media (max-width: 480px) {
+  .cmx-stage { padding: calc(var(--shell-top, 66px) + 6px) 10px 16px; }
+  .cmx { border-radius: 24px; padding: 20px 16px 14px; }
+  .cmx__disc { width: 128px; height: 128px; }
+}
+@media (max-height: 620px) {
+  .cmx__disc { width: 96px; height: 96px; }
+  .cmx__queue { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmplayer, .cmx, .cmx-back { transition-duration: .01s; }
 }
 
 /* ---------- the storage fuel gauge (settings → general) ---------- */
@@ -4380,15 +4581,8 @@ button.att-card { cursor: pointer; color: var(--fg); }
 .compose__ccbtn:hover { color: var(--acc); border-color: var(--acc-line); }
 .compose__line--cc .compose__k { color: var(--muted); }
 
-/* v3.2.5 — the player never owns the FAB or the toasts: while a song is
-   on stage, the floating chrome climbs above the bar (two-row mobile
-   bar ≈ 150–170px tall; desktop one-row ≈ 64px) */
-body.has-player .compose-fab { bottom: calc(185px + env(safe-area-inset-bottom, 0px)); }
-body.has-player .toasts { bottom: calc(180px + env(safe-area-inset-bottom, 0px)); }
-@media (min-width: 701px) {
-  body.has-player .compose-fab { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
-  body.has-player .toasts { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
-}
+/* v3.2.6 — the player hangs from the TOP edge now, so the FAB and the
+   toasts keep their floor-level seats: no more climbing above the bar. */
 
 /* the keyboard writes its own height — iOS keeps the layout viewport on
    focus, so the bottom-anchored composer sheet pads itself up */

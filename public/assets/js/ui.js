@@ -102,6 +102,14 @@ export const icons = {
   fileText: I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>'),
   zip: I('<path d="M4 6a2 2 0 0 1 2-2h5v2h2V4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M11 6h2v2h-2zM11 10h2v2h-2zM11 14h2v3h-2z"/>'),
   pdf: I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 15c0-3.5 1-6 2-6s1.5 3.5 3.5 5.5 2.5 1 2.5 0-1.5-1.5-3-1"/>'),
+  // v3.2.6 — the media window chrome: expand, fullscreen, PiP and the
+  // ten-second skippers speak the same stroke language
+  expandUp: I('<path d="m6 14 6-6 6 6"/>'),
+  maximize: I('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>'),
+  pip: I('<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12" y="12" width="7" height="5" rx="1"/>'),
+  back10: I('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><text x="12" y="16" font-size="8.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">10</text>'),
+  fwd10: I('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><text x="12" y="16" font-size="8.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">10</text>'),
+  volume2: I('<path d="M11 5 6.5 8.5H3v7h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'),
 };
 
 // ---------- responsibility badge ----------

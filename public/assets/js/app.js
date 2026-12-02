@@ -664,7 +664,12 @@ export function setAccent(accent) {
 let keepaliveT = setInterval(async () => {
   if (!state.user || pillbar.hidden || document.hidden) return;
   try {
-    const r = await api.get('/api/auth/me');
+    // v3.2.6 — the unread the shell wears is the OPENED mailbox's own: the
+    // keepalive scopes /me to the active address (the same isolation the
+    // mail view and the switcher follow). A mailbox left behind never
+    // haunts the badge with its unread.
+    const scope = state.currentAddressId ? `?address_id=${encodeURIComponent(state.currentAddressId)}` : '';
+    const r = await api.get(`/api/auth/me${scope}`);
     state.user = r.user;
     if (r.lock_mode) state.lockMode = r.lock_mode;
     // v3.1.1: the keepalive also carries the lock's truth — a session the

@@ -11,6 +11,7 @@ import * as island from '../island.js';
 import { sanitizeEmailHtml, detectDir, mailFrameCss, MAIL_FRAME_CSP, rewriteCidRefs } from '../mailtext.js';
 import { openPrint } from '../print.js';
 import { playTrack, closePlayer } from '../player.js';
+import { download } from '../dl.js';
 
 let box = 'inbox';
 let search = '';
@@ -205,6 +206,14 @@ async function loadAddresses(quiet = false) {
   drawList();
   loadFolders(quiet);
   if (!quiet) loadEmails();
+  // v3.2.6 — the top bar's badge speaks for the OPENED mailbox: the shell
+  // listens here and repaints with this account's own unread (incoming only,
+  // the same number the oval wears) — never the all-accounts sum again
+  const act = activeAccount();
+  if (act) {
+    state.unread = act.unread ?? 0;
+    window.dispatchEvent(new CustomEvent('cmail:unread-changed', { detail: state.unread }));
+  }
 }
 
 // ---------- this account's own folders ----------
@@ -253,6 +262,11 @@ function switchInbox(id, opts = {}) {
   drawBar();
   drawBulkBar();   // the selection died with the old account — retire its bar too
   syncAvatarLetter();
+  // v3.2.6 — the badge follows the switch at once: the new mailbox's own
+  // unread is what the top bar wears from this tap forward
+  const act = activeAccount();
+  state.unread = act?.unread ?? 0;
+  window.dispatchEvent(new CustomEvent('cmail:unread-changed', { detail: state.unread }));
   if (!opts.keepClosed) document.querySelector('.mail')?.classList.remove('show-sidebar');
   vibrate(5);
 }
@@ -1639,10 +1653,15 @@ async function renderReader(root, id) {
   await drawReader(wrap, r);
   if (stale()) return;
 
-  // reading counts: refresh the unread badge quietly (shell listens)
-  const me = await api.get('/api/auth/me').catch(() => null);
+  // reading counts: the badge speaks for the letter's own mailbox (v3.2.6)
+  // — the /me answer is scoped to this address, so the top bar never mixes
+  // the other accounts' unread into the number it wears
+  const scopeId = r.email?.address_id ?? state.currentAddressId;
+  const me = await api.get(`/api/auth/me${scopeId ? `?address_id=${encodeURIComponent(scopeId)}` : ''}`).catch(() => null);
   if (stale()) return;
   if (me) { state.unread = me.unread ?? 0; window.dispatchEvent(new CustomEvent('cmail:unread-changed', { detail: state.unread })); }
+  // the summary lines (oval, rail) refresh quietly too
+  loadAddresses(true);
 }
 
 function backBtn() {
@@ -1766,7 +1785,7 @@ async function drawReader(wrap, r) {
     if (cidKey) cidMap.set(cidKey, `/api/emails/attachment/${a.id}?disp=inline`);
   }
   const playlist = attList.filter((a) => a.available && attKind(a) === 'audio')
-    .map((a) => ({ url: attUrl(a, 'inline'), dl: attUrl(a), title: a.filename ?? 'audio' }));
+    .map((a) => ({ url: attUrl(a, 'inline'), dl: attUrl(a, 'attach'), title: a.filename ?? 'audio' }));
   if (wrap.isConnected) lastPlaylist = playlist;
   if (attList.length) card.append(buildAttArea(attList));
 
@@ -1954,6 +1973,8 @@ const attKind = (a) => {
   return 'file';
 };
 const attUrl = (a, disp) => `/api/emails/attachment/${a.id}${disp ? `?disp=${disp}` : ''}`;
+// the forced-download twin of an inline URL — one place owns the swap
+const attDlUrl = (a) => attUrl(a, 'attach');
 
 // the area itself: one header, then the cards — thumbnails for pictures,
 // kind glyphs for the rest, honest "refused" chips for files that could
@@ -1986,6 +2007,29 @@ function buildAttArea(atts) {
       grid.append(card);
       continue;
     }
+    // v3.2.6 — video cards wear a REAL frame: the first moment of the film
+    // previews through a range request (the server serves single ranges),
+    // so the card looks alive without downloading the whole movie
+    if (kind === 'video') {
+      const frame = h('video', {
+        class: 'att-card__thumb att-card__thumb--video', src: `${attUrl(a, 'inline')}#t=0.1`,
+        preload: 'metadata', muted: true, playsinline: true, tabindex: '-1', 'aria-hidden': 'true',
+      });
+      frame.addEventListener('loadeddata', () => { try { frame.currentTime = 0.1; } catch { /* some codecs refuse — the glyph stays */ } });
+      const card = h('button', {
+        class: 'att-card att-card--img att-card--video', title: name,
+        onclick: () => { vibrate(5); openVideoViewer(a); },
+      },
+        frame,
+        h('span', { class: 'att-card__playflag', 'aria-hidden': 'true' }, icon('play')),
+        h('span', { class: 'att-card__meta att-card__meta--over' }, h('b', {}, name), h('span', { class: 'faint small' }, fmtBytes(a.size ?? 0))),
+        h('button', {
+          class: 'att-card__act att-card__act--corner', title: t('attDownload'), 'aria-label': t('attDownload'),
+          onclick: (e) => { e.stopPropagation(); download(attDlUrl(a), { name, fallbackHref: attUrl(a) }); },
+        }, icon('download')));
+      grid.append(card);
+      continue;
+    }
     // the row shape: kind glyph · name+size · open · download
     const rowAtts = { class: 'att-card att-card--row' };
     const glyph = kind === 'audio' ? 'music' : kind === 'video' ? 'film' : kind === 'pdf' ? 'pdf' : kind === 'text' ? 'fileText' : 'zip';
@@ -1993,13 +2037,13 @@ function buildAttArea(atts) {
       h('span', { class: `att-card__glyph att-card__glyph--${kind}` }, icon(glyph)),
       h('span', { class: 'att-card__meta' }, h('b', {}, name), h('span', { class: 'faint small' }, fmtBytes(a.size ?? 0))));
     if (kind === 'audio') {
-      card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('playerTitle'), 'aria-label': t('playerTitle'), onclick: () => playTrack({ url: attUrl(a, 'inline'), dl: attUrl(a), title: name, subtitle: emPeerLabel(), list: lastPlaylist, index: lastPlaylist.findIndex((x) => x.url === attUrl(a, 'inline')) }) }, icon('play')));
-    } else if (kind === 'video') {
-      card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('attOpen'), 'aria-label': t('attOpen'), onclick: () => openVideoViewer(a) }, icon('play')));
+      card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('playerTitle'), 'aria-label': t('playerTitle'), onclick: () => playTrack({ url: attUrl(a, 'inline'), dl: attUrl(a, 'attach'), title: name, subtitle: emPeerLabel(), list: lastPlaylist, index: lastPlaylist.findIndex((x) => x.url === attUrl(a, 'inline')) }) }, icon('play')));
     } else if (kind === 'pdf' || kind === 'text') {
       card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('attOpen'), 'aria-label': t('attOpen'), onclick: () => openFileViewer(a, kind) }, icon('eye')));
     }
-    card.append(h('a', { class: 'att-card__act', href: attUrl(a), download: name, title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download')));
+    // v3.2.6 — the download rides the honest pipeline: fetch with the
+    // session, name from the server's disposition, never a useless file
+    card.append(h('button', { class: 'att-card__act', title: t('attDownload'), 'aria-label': t('attDownload'), onclick: () => download(attUrl(a, 'attach'), { name, fallbackHref: attUrl(a) }) }, icon('download')));
     grid.append(card);
   }
 
@@ -2028,20 +2072,33 @@ function lbKeys(e) {
   if (e.key === 'ArrowLeft') { e.stopPropagation(); lbEl._step(-1); }
   if (e.key === 'ArrowRight') { e.stopPropagation(); lbEl._step(1); }
 }
+// v3.2.6 — the lightbox grows hands: double-tap (or wheel) zoom, pinch to
+// scale, one-finger pan while zoomed, swipe to flip pages, and the next and
+// previous pictures preload in the background so the swipe never waits.
 function openLightbox(images, at) {
   closeLightbox();
   if (!images.length) return;
   vibrate(6);
   let idx = Math.max(0, Math.min(images.length - 1, at));
-  let zoomed = false;
+  let scale = 1, px = 0, py = 0;   // the pinch state
+  let pinch = null;               // active two-finger gesture
+  let panStart = null;            // active one-finger pan/flip
+  const MAXS = 4, MINS = 1;
 
   const frame = h('div', { class: 'lightbox__frame' });
   const counter = h('span', { class: 'lightbox__counter mono' }, '');
   const img = h('img', { class: 'lightbox__img', alt: '', draggable: 'false' });
   frame.append(img);
-  const stage = h('div', { class: 'lightbox__stage', onclick: () => { zoomed = !zoomed; img.classList.toggle('is-zoom', zoomed); } }, frame);
+  const stage = h('div', { class: 'lightbox__stage' }, frame);
 
-  const dl = h('a', { class: 'icon-btn', title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download'));
+  const apply = () => {
+    img.style.transform = `translate(${px}px, ${py}px) scale(${scale})`;
+    img.classList.toggle('is-zoom', scale > 1.05);
+  };
+  const reset = () => { scale = 1; px = 0; py = 0; img.classList.remove('is-live'); apply(); };
+
+  const dl = h('button', { class: 'icon-btn', title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download'));
+  dl.addEventListener('click', () => download(attDlUrl(images[idx]), { name: images[idx].filename ?? 'image', fallbackHref: attUrl(images[idx]) }));
   const prev = h('button', { class: 'lightbox__nav lightbox__nav--prev', 'aria-label': t('olderEmail') }, icon('chevron'));
   const next = h('button', { class: 'lightbox__nav lightbox__nav--next', 'aria-label': t('newerEmail') }, icon('chevron', 'rot-180'));
   const close = h('button', { class: 'icon-btn lightbox__close', title: t('close'), 'aria-label': t('close') }, icon('x'));
@@ -2050,19 +2107,91 @@ function openLightbox(images, at) {
     const a = images[idx];
     img.src = attUrl(a, 'inline');
     img.alt = a.filename ?? '';
-    zoomed = false;
-    img.classList.remove('is-zoom');
+    reset();
     counter.textContent = `${idx + 1} / ${images.length}`;
-    dl.href = attUrl(a); dl.download = a.filename ?? 'image';
     const many = images.length > 1;
     prev.style.visibility = next.style.visibility = many ? '' : 'hidden';
     const nameEl = lbEl.querySelector('.lightbox__name');
     if (nameEl) nameEl.textContent = a.filename ?? '';
+    // the neighbours load quietly — a swipe never shows a blank frame
+    if (many) for (const d of [-1, 1]) {
+      const nb = images[(idx + d + images.length) % images.length];
+      if (nb) { const pre = new Image(); pre.src = attUrl(nb, 'inline'); }
+    }
   };
   const step = (d) => { idx = (idx + d + images.length) % images.length; paint(); };
   prev.addEventListener('click', (e) => { e.stopPropagation(); step(-1); });
   next.addEventListener('click', (e) => { e.stopPropagation(); step(1); });
   close.addEventListener('click', closeLightbox);
+
+  // --- the gestures: pinch zoom · double-tap · pan · swipe-flip ---
+  const dist2 = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try { stage.setPointerCapture?.(e.pointerId); } catch { /* synthetic or vanished pointer — the window-wide events still bubble */ }
+    img.classList.add('is-live');   // gestures answer instantly — no spring lag
+    if (stage._pts?.size >= 1) stage._pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    else stage._pts = new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]);
+    const pts = [...stage._pts.values()];
+    if (pts.length === 2) {
+      pinch = { d0: dist2(pts), s0: scale };
+      panStart = null;
+    } else if (pts.length === 1) {
+      panStart = { x: e.clientX, y: e.clientY, px, py, t: Date.now(), moved: false };
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!stage._pts?.has(e.pointerId)) return;
+    stage._pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pts = [...stage._pts.values()];
+    if (pts.length === 2 && pinch) {
+      const d = dist2(pts);
+      scale = Math.min(MAXS, Math.max(MINS, pinch.s0 * (d / Math.max(1, pinch.d0))));
+      apply();
+    } else if (pts.length === 1 && panStart) {
+      const dx = e.clientX - panStart.x, dy = e.clientY - panStart.y;
+      if (scale > 1.05) {
+        px = panStart.px + dx; py = panStart.py + dy;
+        panStart.moved = true;
+        apply();
+      } else if (Math.abs(dx) > 12) {
+        panStart.moved = true;
+        img.style.transform = `translate(${dx * 0.35}px, 0)`;
+        img.style.opacity = String(1 - Math.min(.35, Math.abs(dx) / 700));
+      }
+    }
+  });
+  const endGesture = (e) => {
+    if (stage._pts) { stage._pts.delete(e.pointerId); if (!stage._pts.size) stage._pts = null; }
+    if (pinch && (!stage._pts || stage._pts.size < 2)) { pinch = null; if (scale <= 1.02) reset(); }
+    if (panStart && (!stage._pts || stage._pts.size < 2)) {
+      const dx = e.clientX - panStart.x;
+      const quick = Date.now() - panStart.t < 420 && Math.abs(dx) > 48;
+      if (scale <= 1.05 && quick && lbEl) { step(dx < 0 ? 1 : -1); }
+      else { img.style.opacity = ''; reset(); }
+      panStart = null;
+    }
+  };
+  stage.addEventListener('pointerup', endGesture);
+  stage.addEventListener('pointercancel', endGesture);
+  // desktop wheel zoom + double-tap
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    scale = Math.min(MAXS, Math.max(MINS, scale * (e.deltaY < 0 ? 1.14 : 0.88)));
+    if (scale === 1) reset(); else apply();
+  }, { passive: false });
+  let lastTap = 0;
+  stage.addEventListener('pointerup', (e) => {
+    if (panStart?.moved) return;
+    const now = Date.now();
+    if (now - lastTap < 300) {
+      scale = scale > 1.05 ? 1 : 2.4;
+      if (scale === 1) reset();
+      else { px = 0; py = 0; apply(); }
+      vibrate(4);
+    }
+    lastTap = now;
+  });
 
   const el = h('div', { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('attachTitle') },
     stage,
@@ -2081,28 +2210,82 @@ function openLightbox(images, at) {
 }
 
 // ---------- the viewer: video / pdf / text in the panel's glass ----------
+// v3.2.6 — the video viewer is a real player now: the film keeps the
+// platform's native controls (the touch gestures phones already taught),
+// and beneath it a Cmail strip answers the rest — ten-second skippers,
+// playback speed, fullscreen, picture-in-picture (desktop), and the honest
+// download. Leaving the modal pauses the film; nothing keeps decoding.
 function openVideoViewer(a) {
   vibrate(5);
-  const v = h('video', { class: 'attview__video', controls: true, playsinline: true });
+  const name = a.filename ?? 'video';
+  const v = h('video', { class: 'attview__video', controls: true, playsinline: true, preload: 'metadata' });
   v.src = attUrl(a, 'inline');
+  // remember where the eye left the film — reopen resumes from there
+  const memoKey = `cmail_vpos:${a.id}`;
+  try { const at = +localStorage.getItem(memoKey); if (at > 3 && Number.isFinite(at)) v.addEventListener('loadedmetadata', () => { try { v.currentTime = Math.min(at, v.duration - 1); } catch { /* */ } }, { once: true }); } catch { /* */ }
+  v.addEventListener('timeupdate', () => { try { localStorage.setItem(memoKey, String(Math.floor(v.currentTime))); } catch { /* */ } });
+
+  const skip = (d) => () => { try { v.currentTime = Math.min(v.duration || 1e9, Math.max(0, v.currentTime + d)); vibrate(3); } catch { /* */ } };
+  const backBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoBack10'), 'aria-label': t('videoBack10') }, icon('back10'));
+  backBtn.addEventListener('click', skip(-10));
+  const fwdBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoFwd10'), 'aria-label': t('videoFwd10') }, icon('fwd10'));
+  fwdBtn.addEventListener('click', skip(10));
+
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+  let sIdx = 1;
+  const speedBtn = h('button', { class: 'btn btn--sm btn--ghost mono', title: t('playerSpeed'), 'aria-label': t('playerSpeed') }, `${SPEEDS[sIdx]}×`);
+  speedBtn.addEventListener('click', () => {
+    sIdx = (sIdx + 1) % SPEEDS.length;
+    v.playbackRate = SPEEDS[sIdx];
+    speedBtn.textContent = `${SPEEDS[sIdx]}×`;
+    vibrate(3);
+  });
+
+  const fullBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoFull'), 'aria-label': t('videoFull') }, icon('maximize'));
+  fullBtn.addEventListener('click', async () => {
+    try {
+      const stage = v.parentElement;
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (stage?.requestFullscreen) await stage.requestFullscreen();
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();   // iPhone's own door
+    } catch { /* the platform refused — the native controls still answer */ }
+  });
+  const pipBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoPip'), 'aria-label': t('videoPip') }, icon('pip'));
+  pipBtn.addEventListener('click', async () => {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else if ('requestPictureInPicture' in v) await v.requestPictureInPicture();
+      else toast(t('videoPip'), 'info', 1800);
+    } catch { toast(t('videoPip'), 'info', 1800); }
+  });
+  const dlBtn = h('button', { class: 'btn btn--sm', title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download'), h('span', { class: 'hide-sm' }, t('attDownload')));
+  dlBtn.addEventListener('click', () => download(attDlUrl(a), { name, fallbackHref: attUrl(a) }));
+
   const m = modal({
-    title: a.filename ?? 'video', iconName: 'film', wide: true, cls: 'attview',
+    title: name, iconName: 'film', wide: true, cls: 'attview',
     body: [v],
-    footer: [h('a', { class: 'btn', href: attUrl(a), download: a.filename ?? 'video' }, icon('download'), t('attDownload')),
+    footer: [
+      backBtn, fwdBtn, speedBtn,
       h('span', { style: { flex: '1' } }),
+      fullBtn, pipBtn, dlBtn,
       h('button', { class: 'btn btn--ghost', onclick: () => { try { v.pause(); } catch { /* */ } m.close(); } }, t('close'))],
   });
+  // a guest without the download permission simply never held the button —
+  // the strip's keys all degrade politely on engines that lack them
+  if (!('requestPictureInPicture' in HTMLVideoElement.prototype)) pipBtn.style.display = 'none';
+  if (!document.fullscreenEnabled && !v.webkitEnterFullscreen) fullBtn.style.display = 'none';
 }
 
 async function openFileViewer(a, kind) {
   vibrate(5);
+  const dlBtn = h('button', { class: 'btn btn--sm', title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download'), h('span', { class: 'hide-sm' }, t('attDownload')));
+  dlBtn.addEventListener('click', () => download(attDlUrl(a), { name: a.filename ?? 'file', fallbackHref: attUrl(a) }));
   if (kind === 'pdf') {
     const frame = h('iframe', { class: 'attview__pdf', title: a.filename ?? 'pdf', src: attUrl(a, 'inline') });
     const m = modal({
       title: a.filename ?? 'pdf', iconName: 'pdf', wide: true, cls: 'attview',
       body: [frame],
-      footer: [h('a', { class: 'btn', href: attUrl(a), download: a.filename ?? 'file' }, icon('download'), t('attDownload')),
-        h('span', { style: { flex: '1' } }),
+      footer: [dlBtn, h('span', { style: { flex: '1' } }),
         h('button', { class: 'btn btn--ghost', onclick: () => m.close() }, t('close'))],
     });
     return;
@@ -2117,8 +2300,7 @@ async function openFileViewer(a, kind) {
   const m = modal({
     title: a.filename ?? 'text', iconName: 'fileText', wide: true, cls: 'attview',
     body: [pre],
-    footer: [h('a', { class: 'btn', href: attUrl(a), download: a.filename ?? 'file' }, icon('download'), t('attDownload')),
-      h('span', { style: { flex: '1' } }),
+    footer: [dlBtn, h('span', { style: { flex: '1' } }),
       h('button', { class: 'btn btn--ghost', onclick: () => m.close() }, t('close'))],
   });
 }
