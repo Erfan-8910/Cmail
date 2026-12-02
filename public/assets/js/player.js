@@ -41,6 +41,7 @@ export function closePlayer() {
   el = null; cur = null; list = null; idx = -1;
   setTimeout(() => dead?.remove(), 320);
   window.removeEventListener('keydown', escClose, true);
+  document.body.classList.remove('has-player');
   // the lock screen / hardware keys answer to nobody once the bar is gone
   try {
     if ('mediaSession' in navigator) {
@@ -104,6 +105,7 @@ export function playTrack(opts) {
   if (wantsPlay) audio.play().catch(() => { /* the tap on the bar starts it */ });
   syncState();
   setMediaSession();
+  document.body.classList.add('has-player');   // FAB + toasts climb above the bar
 }
 
 // v3.2.5 — the Media Session API: lock-screen and hardware-key controls with

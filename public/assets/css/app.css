@@ -26,6 +26,17 @@
   --spring: cubic-bezier(.34, 1.42, .4, 1);      /* gentle spring */
   --speed: .32s;
 
+  /* v3.2.5 — shared scales. The aliases keep legacy var names alive:
+     --line / --text / --accent were REFERENCED by the domain wizard but
+     never defined anywhere, so its step highlight silently lost its accent
+     (border fell back to currentColor, the tint to transparent). */
+  --liquid-blur: 16px;
+  --blur-1: 7px;   --blur-2: 14px;  --blur-3: 22px;
+  --dur-1: .16s;   --dur-2: .25s;   --dur-3: .4s;
+  --line: var(--stroke);
+  --text: var(--fg);
+  --accent: var(--acc);
+
   /* the vertical scrollbar is reserved from the start — a list that grows
      past one screen no longer squeezes the layout sideways (classic jump) */
   scrollbar-gutter: stable;
@@ -64,7 +75,7 @@ html[data-theme='dark'] {
 
   --fg: #edf1ea;
   --muted: #94a091;
-  --faint: #66705f;
+  --faint: #7e887a;
 
   --panel: rgba(255, 255, 255, .045);
   --panel-2: rgba(255, 255, 255, .062);
@@ -98,7 +109,7 @@ html[data-theme='light'] {
 
   --fg: #1e251f;
   --muted: #6e796c;
-  --faint: #9aa598;
+  --faint: #5f6b60;
 
   --panel: rgba(255, 255, 255, .74);
   --panel-2: rgba(255, 255, 255, .92);
@@ -1475,8 +1486,8 @@ html[data-theme='dark'] .ab-ribbon__sigil svg { filter: drop-shadow(0 0 5px colo
 .ab-ribbon__d { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 .ab-ribbon__chip {
   font-size: 9.5px; font-weight: 800; letter-spacing: .5px;
-  color: #dbeafe; background: color-mix(in srgb, #2563eb 30%, transparent);
-  border: 1px solid color-mix(in srgb, #60a5fa 45%, transparent);
+  color: #eaf2ff; background: #2563eb;
+  border: 1px solid color-mix(in srgb, #60a5fa 60%, transparent);
   border-radius: 99px; padding: 3px 10px; white-space: nowrap;
 }
 .ab-ribbon__cta {
@@ -1734,7 +1745,7 @@ details.guide pre { background: var(--field); padding: 12px 14px; border-radius:
   .acct-oval__addr { max-width: 150px; }
   .modal { padding: 16px; }
   .stat-tile__n { font-size: 20px; }
-  .tbl { min-width: 620px; }
+
   .gate__inline .field { min-width: 0; flex: 1 1 100%; }
 }
 
@@ -2027,8 +2038,6 @@ main#app { position: relative; z-index: 2; }
 
 /* large desktop ≥ 1600: a bit more air */
 @media (min-width: 1600px) {
-  :root { --sidebar-w: 252px; }
-  .main .view { max-width: 1360px; }
   .mail { gap: 16px; }
 }
 
@@ -2042,10 +2051,7 @@ main#app { position: relative; z-index: 2; }
 
 /* small desktop / landscape tablet ≤ 1024 */
 @media (max-width: 1024px) {
-  :root { --sidebar-w: 214px; }
-  .sidebar { padding: 12px 9px 10px; }
-
-  .main .view { padding: 14px 16px 36px; }
+  .mail__sidebar { padding: 12px 9px 10px; }
 }
 
 /* touch devices: bigger targets (≥ 44px) + iOS refuses to auto-zoom inputs
@@ -2070,10 +2076,8 @@ main#app { position: relative; z-index: 2; }
 
 /* phone landscape: compact chrome */
 @media (max-height: 480px) and (orientation: landscape) {
-  :root { --topbar-h: 44px; }
   .tabbar__in { height: 46px; }
   .tabbar { height: calc(46px + env(safe-area-inset-bottom)); }
-  .main .view { padding: 10px 12px 64px; }
   .compose-fab { width: 44px; height: 44px; bottom: calc(58px + env(safe-area-inset-bottom)); }
   .auth-logo { width: 64px; }
   .ab-hero { padding: 16px; }
@@ -2091,7 +2095,7 @@ main#app { position: relative; z-index: 2; }
   .ab-grid__in { grid-template-columns: 1fr 1fr; gap: 9px; }
   .ab-stats { grid-template-columns: repeat(2, 1fr); gap: 9px; }
   .dns-table th, .dns-table td { padding: 7px 8px; font-size: 11.5px; }
-  .tbl { min-width: 540px; }
+
   .cmdk { width: min(620px, 94vw); }
   .cmdk__sub { display: none; }
   .modal--wide { width: 100%; }
@@ -2099,9 +2103,6 @@ main#app { position: relative; z-index: 2; }
 
 /* ≤ 480: compact everything */
 @media (max-width: 480px) {
-  .topbar { padding: 0 10px; gap: 6px; }
-  .topbar__title { font-size: 12.5px; }
-  .main .view { padding: 12px 10px 96px; }
   /* mailbox rows: nothing ever collides — fixed slots, truncating names */
   .email-row { gap: 9px; padding: 10px 9px; }
   .email-row__end { gap: 2px; }
@@ -2118,7 +2119,6 @@ main#app { position: relative; z-index: 2; }
   .filters { gap: 5px; }
   .filters .chip { font-size: 11px; }
   .toasts { inset-inline: 10px; }
-  .sidebar { width: min(280px, 86vw); }
   .mail__sidebar { width: min(280px, 86vw); }
 }
 
@@ -2135,10 +2135,6 @@ main#app { position: relative; z-index: 2; }
 }
 
 /* very tall phones: keep FAB reachable, lists breathe */
-@media (min-width: 481px) and (max-width: 860px) {
-  .main .view { padding: 16px 14px 96px; }
-}
-
 /* safe-area padding for floating chrome */
 .sidebar__user { margin-bottom: 0; }
 @supports (padding: env(safe-area-inset-bottom)) {
@@ -3008,15 +3004,15 @@ button.note-panel__head { cursor: pointer; }
 .compose__fromrow { display: flex; align-items: center; gap: 8px; }
 .compose__fromrow .compose__sel { flex: 1; min-width: 0; }
 .compose__sel { border: 0; background: transparent; box-shadow: none; padding-inline-start: 2px; font-weight: 650; }
-.compose__sel:focus { outline: none; }
+.compose__sel:focus:not(:focus-visible) { outline: none; }
 .compose__in { border: 0; background: transparent; box-shadow: none; padding-inline-start: 2px; font-weight: 600; }
-.compose__in:focus { outline: none; box-shadow: none; }
+.compose__in:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .compose__body {
   border: 0; background: transparent; box-shadow: none;
   margin-top: 8px; min-height: 170px; max-height: 380px;
   resize: none; line-height: 1.75; padding-inline-start: 2px;
 }
-.compose__body:focus { outline: none; box-shadow: none; }
+.compose__body:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .compose__err {
   display: flex; align-items: center; gap: 6px; margin-top: 6px;
   font-size: 11.5px; font-weight: 700; color: var(--danger);
@@ -3037,6 +3033,14 @@ button.note-panel__head { cursor: pointer; }
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding-top: 12px; margin-top: 4px;
   border-top: 1px solid var(--stroke);
+  /* v3.2.5 — the send row never scrolls away: sticky to the sheet's floor,
+     on its own glass slab, lifted above the keyboard via --kb-h (iOS keeps
+     the layout viewport on focus; the visualViewport handler writes the
+     real occluded height and Android self-corrects via resizes-content) */
+  position: sticky; bottom: 0; z-index: 2;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3);
+  padding-bottom: calc(10px + var(--kb-h, 0px));
 }
 .compose__foot-note { margin-inline-start: auto; display: inline-flex; min-width: 0; }
 .compose__send {
@@ -3931,7 +3935,11 @@ body.is-locked .fab-shell {
 
 /* ---------- compact share form (Settings → Share) ---------- */
 .share-create__creds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.share-create__creds .row { flex-wrap: nowrap; }
+.share-create__creds .row { flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 480px) {
+  .share-create__creds { grid-template-columns: 1fr; }
+  .share-create__creds .row { flex-wrap: wrap; }
+}
 @media (min-width: 900px) {
   .share-create__grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 0 26px; }
   .share-create__col { min-width: 0; }
@@ -3983,9 +3991,9 @@ button.att-card { cursor: pointer; color: var(--fg); }
 }
 .att-card__glyph svg { width: 15px; height: 15px; }
 .att-card__glyph--audio { background: color-mix(in srgb, var(--acc) 16%, transparent); color: var(--acc); }
-.att-card__glyph--video { background: color-mix(in srgb, #7c6cff 16%, transparent); color: #a99bff; }
-.att-card__glyph--pdf { background: color-mix(in srgb, #ff6b6b 14%, transparent); color: #ff8f8f; }
-.att-card__glyph--text { background: color-mix(in srgb, #4aa3ff 15%, transparent); color: #7dbcff; }
+.att-card__glyph--video { background: color-mix(in srgb, #7c6cff 16%, transparent); color: color-mix(in srgb, #7c6cff 55%, var(--fg)); }
+.att-card__glyph--pdf { background: color-mix(in srgb, #ff6b6b 14%, transparent); color: color-mix(in srgb, #ff6b6b 55%, var(--fg)); }
+.att-card__glyph--text { background: color-mix(in srgb, #4aa3ff 15%, transparent); color: color-mix(in srgb, #4aa3ff 55%, var(--fg)); }
 .att-card__glyph.is-dead { opacity: .5; }
 .att-card--dead { opacity: .62; border-style: dashed; }
 .att-card--dead b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 55%, transparent); text-decoration-thickness: 1.5px; }
@@ -4048,7 +4056,7 @@ button.att-card { cursor: pointer; color: var(--fg); }
 
 /* ---------- the Cmail audio player ---------- */
 .cmplayer {
-  position: fixed; inset-inline: 12px; bottom: 12px; z-index: 760;
+  position: fixed; inset-inline: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 760;
   display: flex; align-items: center; gap: 10px;
   padding: 9px 12px; border-radius: 16px;
   /* a mostly-solid mood surface — the player floats over the white letter
@@ -4172,9 +4180,9 @@ button.att-card { cursor: pointer; color: var(--fg); }
    and the two quick actions; row 2 hands the seek a full thumb-wide wave
    with a glowing knob, flanked by the playlist steps, the clock and speed.
    The 700px cut also keeps small tablets from crushing the one-row bar. */
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-width: 960px) and (max-height: 480px) {
   .cmplayer {
-    inset-inline: 10px; bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    inset-inline: 10px; bottom: calc(58px + env(safe-area-inset-bottom, 0px));
     flex-wrap: wrap; column-gap: 8px; row-gap: 0;
     padding: 10px 12px 11px; border-radius: 20px; max-width: none;
   }
@@ -4328,3 +4336,119 @@ button.att-card { cursor: pointer; color: var(--fg); }
 .compose__meter-rail { flex: 1; height: 4px; border-radius: 4px; background: var(--field); overflow: hidden; display: block; }
 .compose__meter-fill { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--acc), color-mix(in srgb, var(--acc) 55%, #b8ffdd)); transition: width .3s var(--ease); }
 .compose__meter-fill.is-hot { background: var(--danger); }
+
+/* ============================================================
+   v3.2.5 — the new furniture: undo toasts, the older-mail
+   sentinel, mark-all chip, Cc/Bcc fold, player-aware chrome,
+   two premium palettes, and a print safety net
+   ============================================================ */
+
+/* the undo action rides inside the toast (delete · Undo) */
+.toast__act {
+  flex: none; border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 800; letter-spacing: .2px;
+  color: var(--acc); padding: 4px 10px; border-radius: 99px;
+  transition: background .16s var(--ease);
+}
+.toast__act:hover { background: var(--acc-soft); }
+
+/* the older-mail sentinel at the bottom of the inbox */
+.list-more {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 6px 12px 14px; padding: 11px 14px;
+  border: 1px dashed var(--stroke-2); border-radius: 14px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  transition: color .18s var(--ease), border-color .18s var(--ease), background .18s var(--ease);
+}
+.list-more:hover { color: var(--fg); border-color: var(--acc-line); background: var(--hover); }
+.list-more .spin--inline svg { width: 13px; height: 13px; }
+
+/* the mark-all chip in the inbox toolbar */
+.inbox-bar__markall {
+  flex: none; padding: 4px 10px; font-size: 11px; min-height: 0;
+  border-color: var(--stroke-2); color: var(--muted);
+}
+.inbox-bar__markall:hover { color: var(--acc); border-color: var(--acc-line); }
+.inbox-bar__markall svg { width: 12px; height: 12px; }
+
+/* the Cc/Bcc chip + its folded rows */
+.compose__ccbtn {
+  flex: none; padding: 4px 10px; font-size: 11px; min-height: 0; font-weight: 700;
+  border-color: var(--stroke-2); color: var(--muted); align-self: center;
+}
+.compose__ccbtn:hover { color: var(--acc); border-color: var(--acc-line); }
+.compose__line--cc .compose__k { color: var(--muted); }
+
+/* v3.2.5 — the player never owns the FAB or the toasts: while a song is
+   on stage, the floating chrome climbs above the bar (two-row mobile
+   bar ≈ 150–170px tall; desktop one-row ≈ 64px) */
+body.has-player .compose-fab { bottom: calc(185px + env(safe-area-inset-bottom, 0px)); }
+body.has-player .toasts { bottom: calc(180px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 701px) {
+  body.has-player .compose-fab { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  body.has-player .toasts { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* the keyboard writes its own height — iOS keeps the layout viewport on
+   focus, so the bottom-anchored composer sheet pads itself up */
+body.has-kb .modal--compose { padding-bottom: var(--kb-h, 0px); }
+
+/* two premium palettes — same var shape as the twelve before them */
+html[data-accent='orchid'] { --acc-l: #d7a6ee; --acc-d: #9d4fc0; --acc-ink: #230f2e; --mood-bg: #1a121f; --mood-bg-l: #f7f0fa; }
+html[data-accent='sand']   { --acc-l: #e3c79a; --acc-d: #a8813f; --acc-ink: #2a1f0e; --mood-bg: #1e1812; --mood-bg-l: #f9f5ec; }
+
+/* Ctrl/Cmd+P on the app itself prints the LETTER, never the glass chrome —
+   the real print pipeline (the studio iframe) is untouched by this net */
+@media print {
+  .pillbar, .tabbar, .toasts, .cmplayer, .bg-stage, .compose-fab, .loadbar,
+  .sysalert-wrap, .cmdk-back, .modal-back, .mail__scrim, .acct-menu, .ctxmenu,
+  .dyn-island, .fab-shell, .auth-ctrls, .share-island {
+    display: none !important;
+  }
+  html, body { background: #fff !important; color: #111 !important; }
+  .view { padding: 0 !important; }
+  .glass, .card { box-shadow: none !important; backdrop-filter: none !important; background: #fff !important; border-color: #ddd !important; }
+  .bg-glow, .bg-stage * { display: none !important; }
+}
+
+/* v3.2.5 — the settings section rail: sidebar on the desktop, chips on phones */
+.settings-shell { display: block; }
+.settings-rail { display: none; }
+.settings-desc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.settings-desc-row .page-sub { margin: 0; }
+.settings-reset { flex: none; }
+.settings-nomatch { padding: 10px 2px; }
+@media (min-width: 861px) {
+  .settings-shell {
+    display: grid;
+    grid-template-columns: minmax(210px, 248px) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .settings-rail-col {
+    position: sticky;
+    top: calc(var(--shell-top, 76px) + 8px);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .settings-rail {
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 8px;
+    background: var(--panel); border: 1px solid var(--stroke); border-radius: var(--radius-lg);
+    -webkit-backdrop-filter: blur(var(--blur-2, 14px)); backdrop-filter: blur(var(--blur-2, 14px));
+  }
+  .settings-rail__item {
+    display: flex; align-items: flex-start; gap: 10px; text-align: start;
+    padding: 9px 10px; border-radius: 13px; border: 0; cursor: pointer;
+    background: transparent; color: var(--muted); font: inherit;
+    transition: background .18s var(--ease), color .18s var(--ease);
+  }
+  .settings-rail__item:hover { background: var(--hover); color: var(--fg); }
+  .settings-rail__item.is-on { background: var(--acc-soft); color: var(--fg); }
+  .settings-rail__icn { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+  .settings-rail__icn svg { width: 16px; height: 16px; }
+  .settings-rail__txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .settings-rail__txt b { font-size: 13px; font-weight: 750; }
+  .settings-rail__d { font-size: 10.5px; line-height: 1.45; color: var(--faint); }
+  .settings-rail__item.is-on .settings-rail__d { color: var(--muted); }
+}

@@ -772,6 +772,23 @@ export function updateUnreadBadge() {
   window.addEventListener('cmail:unread-changed', (e) => { state.unread = e.detail ?? 0; updateUnreadBadge(); });
   window.addEventListener('hashchange', () => { closeSwitcher(); route(); });
 
+// v3.2.5 — the keyboard writes its own height: iOS keeps the layout viewport
+// when an input focuses, so a bottom-anchored sheet (the composer) reads the
+// REAL occluded height from visualViewport and pads itself up via --kb-h.
+// With interactive-widget=resizes-content (the new meta), Android shrinks the
+// viewport instead and the value lands at 0 on its own — no double pad.
+const vv = window.visualViewport;
+if (vv) {
+  const setKb = () => {
+    const occluded = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--kb-h', `${occluded}px`);
+    document.body.classList.toggle('has-kb', occluded > 90);
+  };
+  vv.addEventListener('resize', setKb);
+  vv.addEventListener('scroll', setKb);
+  setKb();
+}
+
   // ⌘K / Ctrl+K — command palette · “/” focus mail search
   const kbdHandler = (e) => {
     if (e.key === 'Escape' && acctMenuEl) { closeSwitcher(); return; }

@@ -32,6 +32,7 @@ export async function renderSettings(root, arg) {
   const tabs = isAdmin
     ? [['health', t('health'), 'zap'], ['appearance', t('appearance'), 'sun'], ['security', t('security'), 'shield'], ['share', t('shareTab'), 'user'], ['general', t('general'), 'settings'], ['sending', t('sending'), 'send']]
     : [['appearance', t('appearance'), 'sun'], ['security', t('security'), 'shield']];
+  const stDesc = { health: 'stDesc_health', appearance: 'stDesc_appearance', security: 'stDesc_security', share: 'stDesc_share', general: 'stDesc_general', sending: 'stDesc_sending' };
 
   const tabBar = h('div', { class: 'filters', style: { padding: 0, marginBottom: '14px' } });
   const body = h('div', {});
@@ -50,10 +51,58 @@ export async function renderSettings(root, arg) {
     }
   }
 
+  // v3.2.5 — the section rail (desktop) replaces the chip strip: every
+  // section carries its own one-line description, and a live search filters
+  // the cards of the pane you are in. The chip bar stays for mobile.
+  const searchIn = h('input', { class: 'input', type: 'search', placeholder: t('stSearch'), 'aria-label': t('stSearch') });
+  const rail = h('nav', { class: 'settings-rail', 'aria-label': t('settingsTitle') });
+  const descEl = h('p', { class: 'page-sub settings-desc' }, '');
+  let noMatchEl = null;
+  function drawRail() {
+    clear(rail);
+    for (const [key, label, ic] of tabs) {
+      rail.append(h('button', {
+        class: `settings-rail__item ${current === key ? 'is-on' : ''}`,
+        onclick: () => { vibrate(5); current = key; settingsTab = key; searchIn.value = ''; drawRail(); drawTabs(); drawBody(); },
+      },
+        h('span', { class: 'settings-rail__icn' }, icon(ic)),
+        h('span', { class: 'settings-rail__txt' }, h('b', {}, label), h('span', { class: 'settings-rail__d' }, t(stDesc[key] ?? '')))));
+    }
+  }
+  searchIn.addEventListener('input', () => {
+    const q = searchIn.value.trim().toLowerCase();
+    const cards = body.querySelectorAll(':scope > .glass.card, :scope > .card, :scope section');
+    let hits = 0;
+    cards.forEach((c) => {
+      const on = !q || c.textContent.toLowerCase().includes(q);
+      c.style.display = on ? '' : 'none';
+      if (on) hits++;
+    });
+    if (q && !hits) {
+      if (!noMatchEl) noMatchEl = h('div', { class: 'small muted settings-nomatch' }, t('stNoMatch'));
+      if (!noMatchEl.isConnected) body.append(noMatchEl);
+      noMatchEl.style.display = '';
+    } else if (noMatchEl) noMatchEl.style.display = 'none';
+  });
+
+  // v3.2.5 — "reset section" for the one section with client-side visual
+  // state: appearance returns to the shipped dark/green defaults
+  const resetBtn = h('button', { class: 'btn btn--sm btn--ghost settings-reset', style: { display: 'none' }, onclick: () => {
+    confirmBox(t('stResetAppearance'), () => {
+      setTheme('dark');
+      setAccent('green');
+      toast(t('stResetDone'), 'ok', 1600);
+      vibrate(6);
+    }, true);
+  } }, icon('refresh'), t('stResetAppearance'));
+  const descRow = h('div', { class: 'settings-desc-row' }, descEl, resetBtn);
+
   async function drawBody() {
     const seq = ++paneSeq;
     const want = current;
     clear(body);
+    descEl.textContent = t(stDesc[current] ?? '');
+    resetBtn.style.display = current === 'appearance' ? '' : 'none';
     let pane = null;
     if (current === 'appearance') pane = await appearancePane();
     else if (current === 'security') pane = await securityPane();
@@ -66,9 +115,24 @@ export async function renderSettings(root, arg) {
     if (pane) body.append(pane);
   }
 
-  view.append(tabBar, body);
+  // the two shells: rail + pane on desktop, chip strip + pane on mobile
+  const paneCol = h('div', { class: 'settings-pane' }, descRow, body);
+  const shell = h('div', { class: 'settings-shell' },
+    h('div', { class: 'settings-rail-col' }, searchIn, rail),
+    paneCol);
+  view.append(tabBar, shell, body);
+  // body lives INSIDE the pane column on desktop; on mobile the shell's pane
+  // column is hidden and body renders straight under the chips
+  const mq = window.matchMedia('(min-width: 861px)');
+  const placeBody = () => {
+    if (mq.matches) { paneCol.append(body); tabBar.style.display = 'none'; }
+    else { view.append(body); tabBar.style.display = ''; }
+    drawTabs();
+  };
+  mq.addEventListener?.('change', placeBody);
   root.append(view);
-  drawTabs();
+  placeBody();
+  drawRail();
   await drawBody();
 }
 
