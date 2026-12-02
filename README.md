@@ -74,9 +74,9 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|
 | <img src="docs/img/en/reader.png" width="620" alt="Dedicated email page — back to inbox, older/newer, star, Print / PDF, note, inline cover art"> |
 
-| **The player takes the stage** — a song starts and the bar **rises from the bottom edge with a spring**: an aurora breathing behind the glass, an equalizer dancing with the sound, the letter's audio files as one playlist with next/prev, a wave seek, speed cycling, volume and the honest download — all from the bar itself |
+| **The player takes the stage** — a song starts and the window **descends from the top edge with a spring**: an aurora breathing behind the glass, an equalizer dancing with the sound, the letter's audio files as one playlist with next/prev, a wave seek that previews under the finger and commits on the release, speed cycling, volume and the honest download — all from the bar itself; tap it and the full window unfolds: a spinning vinyl disc, the visible queue, the comet knob |
 |---|
-| <img src="docs/img/en/player.png" width="620" alt="The audio player risen from the bottom edge — aurora glow, dancing equalizer, playlist, wave seek, speed and volume"> |
+| <img src="docs/img/en/player.png" width="620" alt="The audio player descended from the top edge — aurora glow, dancing equalizer, playlist, wave seek with the comet knob, speed and volume"> |
 
 | **The fuel gauge** — one D1 database is the whole disk, and the card owns it: a ring that draws itself in, bytes and percentage counting up, a segmented bar growing from zero, a live mini rail per kind, and the quota editor with the auto-clean permission |
 |---|
@@ -123,6 +123,24 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 | <img src="docs/img/en/about.png" width="620" alt="About panel with the update-check card and the Climind-W ribbon"> |
 
 </div>
+
+## What's new in 3.2.6 — the player becomes a window, and every number learns the truth
+
+3.2.6 is the media release the panel was asking for: the music player stops being a bar and becomes a **window that descends from the top of the page**, videos get their own professional player, pictures get hands, the download button can no longer hand you a useless file — and the unread badge finally says what you can actually see.
+
+- 🎬 **The player hangs from the top — and unfolds into a window.** The bar now **descends from the top edge with a spring**, right under the pill bar, the Climind-W way. Tap its body and the full player window unfolds in place: a **vinyl disc that spins while the sound flows**, the letter's audios as a **visible queue** with the playing row lit, a thumb-wide seek rail with a **glowing comet knob**, the clocks on both ends, and every control — play, prev/next, volume, speed, download, collapse. <kbd>Space</kbd> toggles, <kbd>←</kbd>/<kbd>→</kbd> scrub, <kbd>Esc</kbd> folds the window first and closes the bar second.
+- 🧲 **Seeking without the stutter.** The rail answers the finger **instantly** — the fill, the knob and the clock preview while you drag — and the stream itself jumps **once, on the release**. The old per-move `currentTime` storm (every move re-seeking the decoder: the hang you felt) is gone; the paint loop is a `requestAnimationFrame` clock, not the 4 Hz `timeupdate` drip, so the fill glides; the **buffered trail** shows how much of the song has already arrived. And the rail finally learned direction: in Persian the fill grows from the right edge and dragging mirrors with it — 3.2.5 dragged the song backwards in RTL.
+- ⬇️ **The download that can never be useless again.** Every download now rides an honest pipeline: the file is **fetched with your session**, refused if the server answers anything but the file itself (a dead session becomes a clear "sign in again" toast — never a saved `.json`), **named from the server's RFC 5987 disposition** (Persian filenames survive) with a content-type extension as the safety net, saved through an object URL, and confirmed with a toast carrying the real name and size. The player, the attachment cards, the lightbox and the viewers all ride it.
+- 🎥 **Videos get their own professional player.** Video cards wear a **real frame of the film** as their thumbnail (a range-request preview — the server serves single ranges), and the viewer grew a real control strip: **±10-second skippers**, playback **speed cycling**, **fullscreen**, **picture-in-picture** on the desktop, the honest download — on top of the platform's own touch controls — and the film **remembers where you left it**, reopening exactly there.
+- 🖼️ **The lightbox grew hands.** **Pinch** to zoom, **double-tap** to dive in and out, **pan** with one finger while zoomed, **swipe** to flip through the letter's pictures — and the neighbours **preload quietly** so a swipe never lands on a blank frame. The wheel zooms on the desktop.
+- 🔢 **The badge beside the mail pill tells the truth now.** It wore the unread sum of **every account**, so the opened mailbox could look clean while the badge kept its meaningless number. Now `/api/auth/me` takes the opened `address_id`, the keepalive and the switcher scope to it, and the count is **incoming only** — a legacy unread outgoing row can never join. The number on top is the number you see.
+- ✈️ **The send button crossed the road.** The compose footer now reads the way messengers taught the world: tools first, the draft note after, and the **send key at the far end of the reading direction** — right edge in English, **left edge in Persian** — and the paper plane mirrors itself to fly the way the letter flies.
+- 📱 **The phone pass.** The inbox, the reader, the composer, the settings room, the attachment studio and the player were all re-walked at 320–400 px: tighter rows, bigger touch targets, the attachment grid and the video card fitting small screens, the expanded player window sizing itself to the phone.
+
+Tested: `tsc` clean, i18n parity **985/985**, the security matrix **111/111** on a fresh install, the v3.2 feature E2E **22/22**, the v3.2.2 suite **29/29**, the v3.2.3 suite **14/14**, the v3.2.5 suite **47/47**, and the new v3.2.6 suite **22/22** — the address-scoped unread counter (owner, foreign-scope fallback, share guest), the honest download headers (RFC 5987 Persian names, active-type neutralization, byte-exact ranges, the 401 that is never a file).
+
+<details>
+<summary><b>3.2.5 — the inbox grows up, the music travels, and every word tells the truth</b></summary>
 
 ## What's new in 3.2.5 — the inbox grows up, the music travels, and every word tells the truth
 
@@ -453,9 +471,9 @@ Verified end-to-end, 21/21 checks: the second install came up with its own empty
 
 ## Downloads — no clone needed
 
-- **Prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.5/worker.js)** — the entire application in one file (~1.9 MB, ~470 KB gzipped). This is all the graphical install needs.
-- **Full package v3.2.5:** [`CMail-v3.2.5.zip`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.5/CMail-v3.2.5.zip) — sources, [`schema.sql`](schema.sql), [`migrations/`](migrations) and scripts.
-- The zip mirrors the v3.2.5 tag — the paging inbox with server-truth counters, undo deletes and the grown-up shortcut set, the navigation-surviving player with Media Session, search operators with escaping, Cc/Bcc + signatures + templates, deterministic domain diagnostics, the settings section rail with search and reset, ranged attachment reads, migration 0015's poll indexes, Gmail-scale attachments (20 files × 20 MB) with refused files named honestly, cid images rendering in the letter and on paper, the animated storage fuel gauge, the hardened lock screen, the fingerprinted asset cache, the full domain dossier with live DNS troubleshooting, the TOTP replay wall and the whole 3.1.x security legacy are inside; the Deploy button and a fresh clone always carry the newest of everything.
+- **Prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.6/worker.js)** — the entire application in one file (~2.0 MB, ~470 KB gzipped). This is all the graphical install needs.
+- **Full package v3.2.6:** [`CMail-v3.2.6.zip`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.6/CMail-v3.2.6.zip) — sources, [`schema.sql`](schema.sql), [`migrations/`](migrations) and scripts.
+- The zip mirrors the v3.2.6 tag — the top-anchored player window with the spinning disc and the queue, the commit-on-release seek with the RTL-correct rail, the honest download pipeline, the professional video player with real frame thumbnails, the gesturing lightbox, the address-scoped unread badge, the end-of-row send key, the paging inbox with server-truth counters, undo deletes, search operators with escaping, Cc/Bcc + signatures + templates, deterministic domain diagnostics, the settings section rail, ranged attachment reads, migration 0015's poll indexes, Gmail-scale attachments (20 files × 20 MB) with refused files named honestly, cid images rendering in the letter and on paper, the animated storage fuel gauge, the hardened lock screen, the full domain dossier with live DNS troubleshooting, the TOTP replay wall and the whole 3.1.x security legacy are inside; the Deploy button and a fresh clone always carry the newest of everything.
 - All versions: [Releases](https://github.com/Erfan-8910/Cmail/releases)
 - Just here for the database shape? It is one file: [`schema.sql`](schema.sql) — console-proof and re-runnable.
 

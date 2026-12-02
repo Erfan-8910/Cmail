@@ -1,8 +1,81 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-325) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-326) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.2.6 — 2026-12-03
+
+**The player becomes a window, and every number learns the truth.** The
+media release: a top-anchored expandable player, a stutter-free seek, the
+honest download pipeline, professional video playback, a gesturing lightbox,
+the opened-mailbox unread badge, and the end-of-row send key.
+
+### Player (the Climind-W window)
+- the bar descends from the TOP edge under the pill bar (was: risen from the
+  bottom); the identity block is the expand key and unfolds a full player
+  window — spinning vinyl disc, visible queue with the playing row lit,
+  comet-knob seek rail, elapsed/remaining clocks, volume · speed · download
+  · collapse
+- seek is commit-on-release: fill/knob/clock preview under the finger, the
+  stream jumps once on the pointer-up (the per-move `currentTime` storm that
+  stuttered is gone); the paint loop is a rAF clock instead of the 4 Hz
+  `timeupdate` drip; the rail draws the buffered trail
+- the rail is direction-aware now: RTL mirrors the fill and the drag
+  (3.2.5 dragged the song backwards in Persian)
+- keyboard: Space toggles, ←/→ scrub ±5 s, Esc folds the window first and
+  closes the bar second; speed + volume stay in sync between bar and window;
+  the error-once flag resets per track
+- `setPointerCapture` guarded (a synthetic/vanished pointer can no longer
+  kill the seek); drag listeners ride the window so the drag survives
+  leaving the rail
+
+### Fixed (correctness)
+- **the useless download is dead**: every download rides one pipeline
+  (`dl.js`) — authenticated fetch, ok + content-type guard (a dead session
+  becomes an honest "sign in again" toast, never a saved error body), the
+  name from RFC 5987 content-disposition with a content-type extension
+  fallback, object-URL save, size toast; applied to the player, the
+  attachment cards, the lightbox and the video/pdf/text viewers
+- the unread badge beside the mail pill wore the SUM of every account's
+  unread: `/api/auth/me` now accepts `?address_id`, scoped to the opened
+  mailbox (ownership-verified; foreign scope falls back user-wide; share
+  guests scope inside their own set), and the count is incoming-only —
+  a legacy unread outgoing row can never join; the keepalive, the reader
+  and the switcher all speak the same scope
+- the compose send key crossed to the END of the reading direction
+  (right edge in LTR, left edge in RTL — the messenger muscle memory) and
+  the paper plane mirrors itself in RTL
+
+### Added
+- **the video player**: video attachment cards wear a real frame (range-
+  request preview), the viewer grew ±10 s skippers, speed cycling,
+  fullscreen, picture-in-picture (desktop), the honest download, and the
+  film remembers its resume position
+- **the lightbox grew hands**: pinch zoom, double-tap zoom, one-finger pan
+  while zoomed, swipe to flip, wheel zoom on desktop, neighbour preloading
+- the attachment-card download became a pipeline button; the video card
+  carries its own corner download
+
+### Polish
+- the mobile pass at 320–400 px: inbox rows, reader, compose sheet,
+  settings room, attachment grid, video card, the player fold and the
+  expanded window all re-fitted; the FAB/toasts no longer climb above the
+  player (it hangs from the top now)
+- the expanded window honours `prefers-reduced-motion` (spin, aurora and
+  transitions collapse to instant)
+- the TOTP drift E2E step was boundary-flaky (a code computed inside the
+  last second of a window skipped two windows ahead); the suite now targets
+  exactly one step ahead
+
+### Tests
+- new `scripts/test-v326.mjs` — 22 checks: the scoped unread counter (owner
+  scope, foreign fallback, share guest), download discipline (RFC 5987
+  Persian names, active-type neutralization, byte-exact ranges, the 401
+  that is never a file)
+- `scripts/run-all-326.sh` — the full regression cycle on fresh servers:
+  security 111/111 · v3.2 22/22 · v3.2.2 29/29 · v3.2.3 14/14 · v3.2.5
+  47/47 · v3.2.6 22/22 · i18n parity 985/985 · `tsc` clean
 
 ## 3.2.5 — 2026-12-03
 

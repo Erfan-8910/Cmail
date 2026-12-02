@@ -74,9 +74,15 @@ The inbox search understands Gmail-style operators, freely combinable, and escap
 
 Plain words still search subject, sender, recipient and preview at once. The search box's tooltip carries the same list.
 
-## The music player — it stays on stage
+## The music player — a window that descends from the top
 
-A song or voice note keeps playing while you browse: the bar lives outside the router and only retires on sign-out, the privacy wipe or an account switch. The lock screen answers too (Media Session): play/pause, previous/next, seek — with the song's real title and sender. Speed cycling, the wave seek, volume on desktop and the letter's playlist are all one thumb away.
+A song or voice note keeps playing while you browse: the player lives outside the router and only retires on sign-out, the privacy wipe or an account switch. The bar **drops from the top edge** under the pill bar; tap its body and the **full player window unfolds** — a vinyl disc that spins with the sound, the letter's audios as a visible queue, a comet-knob seek that previews under the finger and commits on the release (no stutter), the buffered trail, and volume · speed · download inside. <kbd>Space</kbd> toggles, <kbd>←</kbd>/<kbd>→</kbd> scrub, <kbd>Esc</kbd> folds first. The lock screen answers too (Media Session): play/pause, previous/next, seek — with the song's real title and sender.
+
+## Videos, pictures — dedicated players
+
+- **Video attachments** wear a real frame as their thumbnail and open in a professional player: ±10-second skippers, speed cycling, fullscreen, picture-in-picture on the desktop, the honest download — and the film remembers where you left it.
+- **Pictures** open in a gesturing lightbox: pinch zoom, double-tap, one-finger pan while zoomed, swipe to flip through the letter's images, wheel zoom on the desktop; the neighbours preload so a swipe never lands on a blank frame.
+- **Every download is honest**: fetched with your session, named from the server's disposition (Persian filenames survive), saved only when the server really answered the file — and confirmed with a toast that carries the name and size.
 
 ## Compose — Cc/Bcc, signatures, templates
 
