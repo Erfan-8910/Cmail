@@ -6,7 +6,7 @@
 import { Hono } from 'hono';
 import type { Env, AppEnv, SessionUser } from './util';
 import { attachUser, clientIp, rateLimit } from './auth';
-import { dbErrorCode } from './util';
+import { dbErrorCode, appVersion } from './util';
 import { updateCheck } from './update';
 import { handleEmail, scheduledCleanup } from './emailin';
 import { ASSET_FILES } from './generated/assets';
@@ -179,7 +179,7 @@ app.get('/api/health', (c) => c.json({ ok: true, service: 'cmail', time: Date.no
 app.get('/api/update-check', async (c) => {
   const ip = clientIp(c);
   if (!(await rateLimit(c.env, ip, 'update-check', 30))) return c.json({ ok: false, error: 'rate_limited' }, 429);
-  const current = c.env.APP_VERSION || '';
+  const current = appVersion(c.env);
   const force = c.req.query('force') === '1';
   const r = await updateCheck(current, force);
   return c.json(r, r.ok ? 200 : 502);

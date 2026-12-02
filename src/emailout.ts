@@ -27,7 +27,7 @@ async function sendingKey(env: Env, stored: string): Promise<string> {
 
 export async function sendViaProvider(
   env: Env,
-  opts: { to: string; toName?: string; subject: string; text: string; html?: string; replyTo?: string;
+  opts: { to: string; toName?: string; cc?: string[]; bcc?: string[]; subject: string; text: string; html?: string; replyTo?: string;
           attachments?: { filename: string; content_type: string; content_b64: string }[] }
 ): Promise<SendResult> {
   const cfg = await getSettings(env, ['sending_provider', 'sending_api_key', 'sending_from_email', 'sending_from_name']);
@@ -43,7 +43,12 @@ export async function sendViaProvider(
   // provider APIs (Brevo: attachment[{name,content}], Resend:
   // attachments[{filename,content}]). The stored copy in D1 keeps the
   // original content-type so the reader's download row stays honest.
-  const atts = (opts.attachments ?? []).filter((a) => a && a.content_b64).slice(0, 4);
+  // v3.2.5 — the payload slice finally matches the compose budget (20):
+  // the old .slice(0, 4) silently dropped files 5-20 AFTER the server had
+  // validated, stored and charged for them — stored but never delivered.
+  const atts = (opts.attachments ?? []).filter((a) => a && a.content_b64).slice(0, 20);
+  const ccList = (opts.cc ?? []).filter(Boolean).slice(0, 10);
+  const bccList = (opts.bcc ?? []).filter(Boolean).slice(0, 10);
 
   try {
     if (provider === 'brevo') {
@@ -53,6 +58,8 @@ export async function sendViaProvider(
         body: JSON.stringify({
           sender: { email: fromEmail, name: fromName },
           to: [{ email: opts.to, name: opts.toName ?? opts.to }],
+          ...(ccList.length ? { cc: ccList.map((email) => ({ email })) } : {}),
+          ...(bccList.length ? { bcc: bccList.map((email) => ({ email })) } : {}),
           subject: opts.subject,
           textContent: opts.text,
           htmlContent: opts.html || textToHtml(opts.text),
@@ -76,6 +83,8 @@ export async function sendViaProvider(
         body: JSON.stringify({
           from: fromName ? `${fromName} <${fromEmail}>` : fromEmail,
           to: [opts.to],
+          ...(ccList.length ? { cc: ccList } : {}),
+          ...(bccList.length ? { bcc: bccList } : {}),
           subject: opts.subject,
           text: opts.text,
           html: opts.html || textToHtml(opts.text),

@@ -50,26 +50,32 @@ app.get('/me', requireUser, async (c) => {
     if (sessionLocked) {
       return c.json({ ok: true, user: u, unread: 0, lock_mode: lockMode, session_locked: true });
     }
-    const unread = await c.env.DB.prepare(
-      'SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND is_read = 0'
-    ).bind(u.id).first<{ n: number }>();
-    // the newest arrival rides along — the dynamic island announces it without
-    // a second round trip
-    let last: { id: string; from_name: string | null; from_addr: string; subject: string | null; received_at: number } | null = null;
-    try {
-      last = await c.env.DB.prepare(
-        `SELECT id, from_name, from_addr, subject, received_at FROM emails
-         WHERE user_id = ? AND direction != 'out' ORDER BY received_at DESC LIMIT 1`
-      ).bind(u.id).first();
-    } catch {
-      // a database the 0008 migration hasn't reached yet still answers
+    // v3.2.5 — the three counters and the newest-arrival probe are independent
+    // reads: one Promise.all instead of four sequential round-trips on the
+    // API every client polls. starred/noted join unread so the sidebar rail
+    // can speak server truth instead of counting the loaded window.
+    const lastMail = async () => {
       try {
-        last = await c.env.DB.prepare(
-          'SELECT id, from_name, from_addr, subject, received_at FROM emails WHERE user_id = ? ORDER BY received_at DESC LIMIT 1'
+        return await c.env.DB.prepare(
+          `SELECT id, from_name, from_addr, subject, received_at FROM emails
+           WHERE user_id = ? AND direction != 'out' ORDER BY received_at DESC LIMIT 1`
         ).bind(u.id).first();
-      } catch { /* never block /me */ }
-    }
-    return c.json({ ok: true, user: u, unread: unread?.n ?? 0, last_email: last ?? null, lock_mode: lockMode, session_locked: false });
+      } catch {
+        // a database the 0008 migration hasn't reached yet still answers
+        try {
+          return await c.env.DB.prepare(
+            'SELECT id, from_name, from_addr, subject, received_at FROM emails WHERE user_id = ? ORDER BY received_at DESC LIMIT 1'
+          ).bind(u.id).first();
+        } catch { return null; /* never block /me */ }
+      }
+    };
+    const [unread, starred, noted, last] = await Promise.all([
+      c.env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND is_read = 0').bind(u.id).first<{ n: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND starred = 1').bind(u.id).first<{ n: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE user_id = ? AND has_note = 1').bind(u.id).first<{ n: number }>(),
+      lastMail() as Promise<{ id: string; from_name: string | null; from_addr: string; subject: string | null; received_at: number } | null>,
+    ]);
+    return c.json({ ok: true, user: u, unread: unread?.n ?? 0, starred: starred?.n ?? 0, noted: noted?.n ?? 0, last_email: last ?? null, lock_mode: lockMode, session_locked: false });
   }
   // share guest: unread lives inside the shared mailboxes
   const guestAddrIds = (u.share?.address_ids?.length ? u.share.address_ids : [u.share?.address_id ?? '']).filter(Boolean);

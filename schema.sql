@@ -9,8 +9,8 @@
 --    · Cloudflare dashboard → Storage & Databases → D1 → cmail-db → Console
 --    · npx wrangler d1 execute cmail-db --remote --file=schema.sql
 --
---  Shape: 13 tables · 20 indexes — the final form of every migration
---  (0001 → 0005) merged, so fresh installs skip the chain entirely.
+--  Shape: 15 tables · 27 indexes — the final form of every migration
+--  (0001 → 0015) merged, so fresh installs skip the chain entirely.
 --  Console-safe by design: comments carry no semicolons, every statement
 --  is IF NOT EXISTS, and nothing here can ever error on a re-run.
 -- ============================================================================
@@ -298,6 +298,9 @@ CREATE INDEX IF NOT EXISTS idx_shares_addr      ON share_links(address_id);
 CREATE INDEX IF NOT EXISTS idx_share_addr_addr  ON share_addresses(address_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_share   ON sessions(share_id);
 CREATE INDEX IF NOT EXISTS idx_emails_folder    ON emails(folder_id);
+CREATE INDEX IF NOT EXISTS idx_emails_user_unread  ON emails(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_emails_user_starred ON emails(user_id, starred);
+CREATE INDEX IF NOT EXISTS idx_emails_user_note    ON emails(user_id, has_note);
 
 -- ============================================================================
 --  Heal (v3.1.1) — the server-enforced lock screen

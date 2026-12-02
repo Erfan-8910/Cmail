@@ -128,21 +128,25 @@ app.get('/', requireUser, async (c) => {
   const scope = (c.req.query('address_id') ?? '').trim();
   if (vscope !== null && scope && !vscope.includes(scope)) return c.json({ ok: true, entries: [], server_time: Date.now() });
   const { results } = await c.env.DB.prepare(
-    `SELECT id, name, issuer, algo, digits, period, color, sort, created_at, icon, address_id, folder_id FROM totp_entries
+    // v3.2.5 — secret_enc rides the list SELECT: the row is already
+    // owner-scoped, so re-querying it per entry was a pure N+1 tax on every
+    // vault open/poll (1 + N queries → 1). The secret never leaves the
+    // worker: it is decrypted here and stripped from the response.
+    `SELECT id, name, issuer, algo, digits, period, color, sort, created_at, icon, address_id, folder_id, secret_enc FROM totp_entries
      WHERE user_id = ? ${scopeSql(vscope)} ${scope ? 'AND address_id = ?' : ''} ORDER BY sort, created_at`
   ).bind(...[u.id, ...scopeBinds(vscope), ...(scope ? [scope] : [])]).all<any>();
   const entries = results ?? [];
   const t = Date.now();
   const withCodes = await Promise.all(entries.map(async (e) => {
     try {
-      const row = await c.env.DB.prepare('SELECT secret_enc FROM totp_entries WHERE id = ? AND user_id = ?').bind(e.id, u.id)
-        .first<{ secret_enc: string }>();
-      const secret = await openText(c.env, row!.secret_enc);
+      const secret = await openText(c.env, e.secret_enc);
       const code = await totp(secret, e.algo, e.digits, e.period, t);
       const remaining = await totpRemaining(e.period, t);
-      return { ...e, code, remaining };
+      const { secret_enc: _omit, ...safe } = e;
+      return { ...safe, code, remaining };
     } catch {
-      return { ...e, code: null, remaining: e.period };
+      const { secret_enc: _omit, ...safe } = e;
+      return { ...safe, code: null, remaining: e.period };
     }
   }));
   return c.json({ ok: true, entries: withCodes, server_time: t });

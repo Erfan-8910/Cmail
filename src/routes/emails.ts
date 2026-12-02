@@ -1,7 +1,7 @@
 // Cmail — emails: list, read, notes, bulk ops, compose/send
 import { Hono } from 'hono';
 import type { Env, AppEnv, SessionUser } from '../util';
-import { uid, now, clean, getSetting } from '../util';
+import { uid, now, clean, getSetting, setSetting } from '../util';
 import { requireUser, shareCan, blockSuspendedShare, clientIp, rateLimit } from '../auth';
 import { sendViaProvider } from '../emailout';
 
@@ -23,6 +23,85 @@ function shareScope(u: SessionUser): string[] | null {
 }
 function shareAddr(u: SessionUser): string | null { return shareScope(u)?.[0] ?? null; }
 const inPh = (ids: string[]) => `(${ids.map(() => '?').join(',')})`;
+
+// ---------- search: operators + escaped free terms (v3.2.5) ----------
+// free terms stay a LIKE over the identity columns; operators are parsed out
+// of the query first:  from: to: subject: text: folder: has:attachment
+// is:unread is:read is:starred before:YYYY-MM-DD after:YYYY-MM-DD
+// every literal is %-/_-escaped (a raw "100%" used to match the whole box),
+// and every LIKE carries ESCAPE '\' so the escape itself is honest.
+function escLike(s: string): string { return s.replace(/[\\%_]/g, (ch) => '\\' + ch); }
+function b64RawLen(s: string): number {
+  const pad = s.endsWith('==') ? 2 : (s.endsWith('=') ? 1 : 0);
+  return Math.max(0, Math.floor((s.length * 3) / 4) - pad);
+}
+function likeAll(cols: string[], term: string): string {
+  return '(' + cols.map((cl) => `${cl} LIKE ? ESCAPE '\\'`).join(' OR ') + ')';
+}
+function dayStartMs(v: string): number | null {
+  const d = v.trim().replace(/\//g, '-');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return Number.isFinite(t) ? t : null;
+}
+function parseSearch(raw: string, uid: string): { frags: string[]; binds: unknown[] } {
+  const frags: string[] = [];
+  const binds: unknown[] = [];
+  const tokens = raw.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  for (const t0 of tokens) {
+    const t = t0.replace(/^"/, '').replace(/"$/, '');
+    if (!t) continue;
+    const m = t.match(/^(from|to|subject|text|folder|before|after|has|is):(.*)$/i);
+    if (!m) {
+      frags.push(likeAll(['e.subject', 'e.from_addr', 'e.from_name', 'e.to_addr', 'e.preview'], t));
+      binds.push(...Array(5).fill(`%${escLike(t)}%`));
+      continue;
+    }
+    const op = m[1].toLowerCase();
+    const val = m[2].trim();
+    if (op === 'has' && val.toLowerCase() === 'attachment') {
+      frags.push('EXISTS (SELECT 1 FROM attachments xa WHERE xa.email_id = e.id)');
+    } else if (op === 'is' && val.toLowerCase() === 'unread') {
+      frags.push('e.is_read = 0');
+    } else if (op === 'is' && val.toLowerCase() === 'read') {
+      frags.push('e.is_read = 1');
+    } else if (op === 'is' && val.toLowerCase() === 'starred') {
+      frags.push('e.starred = 1');
+    } else if ((op === 'has' || op === 'is') && !val) {
+      // a bare "is:" / "has:" is not a free term — it matches nothing, honestly
+      frags.push('1=0');
+    } else if (!val) {
+      continue;
+    } else if (op === 'from') {
+      frags.push(likeAll(['e.from_addr', 'e.from_name'], val));
+      binds.push(...Array(2).fill(`%${escLike(val)}%`));
+    } else if (op === 'to') {
+      frags.push(likeAll(['e.to_addr'], val));
+      binds.push(`%${escLike(val)}%`);
+    } else if (op === 'subject') {
+      frags.push(likeAll(['e.subject'], val));
+      binds.push(`%${escLike(val)}%`);
+    } else if (op === 'text') {
+      frags.push(likeAll(['e.text_body'], val));
+      binds.push(`%${escLike(val)}%`);
+    } else if (op === 'folder') {
+      frags.push(`EXISTS (SELECT 1 FROM mail_folders mf WHERE mf.id = e.folder_id AND mf.user_id = ? AND mf.name LIKE ? ESCAPE '\\')`);
+      binds.push(uid, `%${escLike(val)}%`);
+    } else if (op === 'before') {
+      const ts = dayStartMs(val);
+      if (ts !== null) { frags.push('e.received_at < ?'); binds.push(ts); }
+      else { frags.push('1=0'); }
+    } else if (op === 'after') {
+      const ts = dayStartMs(val);
+      if (ts !== null) { frags.push('e.received_at >= ?'); binds.push(ts); }
+      else { frags.push('1=0'); }
+    } else {
+      // a recognized prefix with an unsupported value (is:draft …) — no match
+      frags.push('1=0');
+    }
+  }
+  return { frags, binds };
+}
 // scope as a WHERE fragment: null = owner (no filter), [] = guest with no
 // mailbox left (matches nothing), otherwise the IN list
 function scopeSql(scope: string[] | null, col = 'address_id'): string {
@@ -57,13 +136,16 @@ app.get('/', requireUser, async (c) => {
   if (box === 'starred') where.push('e.starred = 1');
   if (box === 'unread') where.push('e.is_read = 0');
   if (box === 'noted') where.push('e.has_note = 1');
-  // box is opt-in — the frontend cuts folders client-side, so the default
-  // pull (no box) is All Mail: received and sent together
+  // box is opt-in — the default pull (no box) is All Mail: received and sent
+  // together. v3.2.5: a folder can also be filtered server-side, so pages
+  // past the first 80 rows stay reachable for folder views too.
   if (box === 'sent') where.push("e.direction = 'out'");
+  const folderId = (q.folder ?? '').trim();
+  if (folderId) { where.push('e.folder_id = ?'); binds.push(folderId); }
   if (search) {
-    where.push('(e.subject LIKE ? OR e.from_addr LIKE ? OR e.from_name LIKE ? OR e.preview LIKE ?)');
-    const like = `%${search}%`;
-    binds.push(like, like, like, like);
+    const { frags, binds: sb } = parseSearch(search, u.id);
+    where.push(...frags);
+    binds.push(...sb);
   }
 
   const sql = `SELECT ${LIST_FIELDS} FROM emails e JOIN addresses a ON a.id = e.address_id
@@ -86,14 +168,23 @@ app.get('/', requireUser, async (c) => {
   let hasAtt = false;
   try { hasAtt = (results ?? []).some((r) => r.has_att === 1); } catch { hasAtt = false; }
 
-  const cntSql = `SELECT COUNT(*) AS n FROM emails e WHERE ${where.join(' AND ')}`;
-  const total = await c.env.DB.prepare(cntSql).bind(...binds).first<{ n: number }>();
+  // the total only feeds a display counter — counting on every page (with
+  // the same LIKE scan) used to double the query cost. Page 0 keeps the real
+  // number; deeper pages answer with the honest "unknown" (-1) until the
+  // last page reveals the end by being short.
+  let total: number;
+  if (offset === 0) {
+    const cntSql = `SELECT COUNT(*) AS n FROM emails e WHERE ${where.join(' AND ')}`;
+    total = (await c.env.DB.prepare(cntSql).bind(...binds).first<{ n: number }>())?.n ?? 0;
+  } else {
+    total = results && results.length === limit ? -1 : offset + (results?.length ?? 0);
+  }
 
   // a suspended guest (manual suspension, or no mailbox assigned anymore)
   // gets the suspended flag — the shell freezes into the suspended page
   // until the admin unsuspends or re-assigns mailboxes
   const suspended = scope0 ? !!u.share?.suspended : undefined;
-  return c.json({ ok: true, emails: results ?? [], total: total?.n ?? 0, limit, offset, has_att_any: hasAtt, ...(suspended !== undefined ? { suspended } : {}) });
+  return c.json({ ok: true, emails: results ?? [], total, limit, offset, has_att_any: hasAtt, ...(suspended !== undefined ? { suspended } : {}) });
 });
 
 // stats for dashboard badges
@@ -127,6 +218,85 @@ app.get('/stats', requireUser, async (c) => {
 app.get('/print-identity', requireUser, async (c) => {
   const logo = await getSetting(c.env, 'print_logo');
   return c.json({ ok: true, logo: logo || null });
+});
+
+// ---------- v3.2.5: mark-all-read, signatures, templates ----------
+// compose-metadata lives in the settings KV (same store the admin settings
+// use) — one key for signatures (addressId → text), one for the template
+// list. Owner-only: a guest composes AS a shared address and never carries
+// its own signature set.
+app.get('/signatures', requireUser, async (c) => {
+  const raw = await getSetting(c.env, 'compose_signatures');
+  let sigs: Record<string, string> = {};
+  try { sigs = JSON.parse(raw ?? '{}'); } catch { sigs = {}; }
+  return c.json({ ok: true, signatures: sigs });
+});
+
+app.put('/signatures', requireUser, async (c) => {
+  const u = c.get('user') as SessionUser;
+  const body = await c.req.json<{ address_id?: string; text?: string }>().catch(() => null);
+  const aid = (body?.address_id ?? '').trim();
+  if (!aid) return c.json({ ok: false, error: 'address_required' }, 400);
+  const own = await c.env.DB.prepare('SELECT id FROM addresses WHERE id = ? AND user_id = ?').bind(aid, u.id).first<{ id: string }>();
+  if (!own) return c.json({ ok: false, error: 'not_found' }, 404);
+  const raw = await getSetting(c.env, 'compose_signatures');
+  let sigs: Record<string, string> = {};
+  try { sigs = JSON.parse(raw ?? '{}'); } catch { sigs = {}; }
+  const text = typeof body?.text === 'string' ? body.text.slice(0, 2000) : '';
+  if (text.trim()) sigs[aid] = text; else delete sigs[aid];
+  await setSetting(c.env, 'compose_signatures', JSON.stringify(sigs).slice(0, 60_000));
+  return c.json({ ok: true, signatures: sigs });
+});
+
+app.get('/templates', requireUser, async (c) => {
+  const raw = await getSetting(c.env, 'compose_templates');
+  let list: { id: string; name: string; subject: string; body: string }[] = [];
+  try { list = JSON.parse(raw ?? '[]'); } catch { list = []; }
+  return c.json({ ok: true, templates: list });
+});
+
+app.put('/templates', requireUser, async (c) => {
+  const body = await c.req.json<{ id?: string; name?: string; subject?: string; body?: string }>().catch(() => null);
+  const name = clean(body?.name ?? '', 80);
+  if (!name) return c.json({ ok: false, error: 'name_required' }, 400);
+  const raw = await getSetting(c.env, 'compose_templates');
+  let list: { id: string; name: string; subject: string; body: string }[] = [];
+  try { list = JSON.parse(raw ?? '[]'); } catch { list = []; }
+  const id = (body?.id ?? '').trim() || uid('tpl_');
+  const item = { id, name, subject: clean(body?.subject ?? '', 200), body: typeof body?.body === 'string' ? body.body.slice(0, 10_000) : '' };
+  const idx = list.findIndex((t) => t.id === id);
+  if (idx >= 0) list[idx] = item; else list.push(item);
+  list = list.slice(-30);
+  await setSetting(c.env, 'compose_templates', JSON.stringify(list));
+  return c.json({ ok: true, templates: list });
+});
+
+app.delete('/templates/:tid', requireUser, async (c) => {
+  const tid = c.req.param('tid');
+  const raw = await getSetting(c.env, 'compose_templates');
+  let list: { id: string; name: string; subject: string; body: string }[] = [];
+  try { list = JSON.parse(raw ?? '[]'); } catch { list = []; }
+  list = list.filter((t) => t.id !== tid);
+  await setSetting(c.env, 'compose_templates', JSON.stringify(list));
+  return c.json({ ok: true, templates: list });
+});
+
+// one honest sweep: every unread letter of the scoped world becomes read —
+// optionally bounded to one mailbox. The share 'read' permission gates it
+// like every other read-state change.
+app.post('/read-all', requireUser, async (c) => {
+  const u = c.get('user') as SessionUser;
+  if (!shareCan(u, 'read')) return c.json({ ok: false, error: 'forbidden' }, 403);
+  const body = await c.req.json<{ address_id?: string }>().catch(() => null);
+  const gScope = shareScope(u);
+  const scope = gScope && !gScope.length ? ' AND 1=0' : (gScope ? ` AND address_id IN ${inPh(gScope)}` : '');
+  const sb = gScope && gScope.length ? [...gScope] : [];
+  const aid = (body?.address_id ?? '').trim();
+  const aidOk = aid && (gScope ? gScope.includes(aid) : true);
+  const res = await c.env.DB.prepare(
+    `UPDATE emails SET is_read = 1 WHERE user_id = ? AND is_read = 0${scope}${aidOk ? ' AND address_id = ?' : ''}`
+  ).bind(u.id, ...sb, ...(aidOk ? [aid] : [])).run();
+  return c.json({ ok: true, updated: res.meta?.changes ?? 0 });
 });
 
 // full message (marks as read)
@@ -296,15 +466,25 @@ app.get('/attachment/:attId', requireUser, async (c) => {
   const atScope = shareScope(u);
   if (atScope && !atScope.includes(row.address_id)) return c.json({ ok: false, error: 'not_found' }, 404);
 
+  // v3.2.5 — the payload is assembled from base64 slices and served with
+  // single-range support: audio/video can seek, and a range request decodes
+  // only the chunks it actually touches instead of the whole 20 MB letter.
+  // Chunk slices are cut at 1.2 M base64 chars — a multiple of 4 — so every
+  // full chunk decodes to a whole number of 3-byte groups and the chunk
+  // byte-offsets are exact arithmetic, never a decode.
+  const decodeB64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
   let b64 = row.content_b64 ?? '';
-  if (!b64) {
-    // the chunked form: ordered slices reassembled — an older database
-    // without the chunks table answers with the honest 413 again
-    const chunks = await c.env.DB.prepare(
+  let chunks: string[] | null = null;
+  let totalBytes = 0;
+  if (b64) {
+    totalBytes = b64RawLen(b64);
+  } else {
+    const rows = await c.env.DB.prepare(
       'SELECT data FROM attachment_chunks WHERE att_id = ? ORDER BY idx'
     ).bind(attId).all<{ data: string }>().catch(() => null);
-    if (!chunks?.results?.length) return c.json({ ok: false, error: 'attachment_too_large' }, 413);
-    b64 = chunks.results.map((r) => r.data).join('');
+    chunks = rows?.results?.length ? rows.results.map((r) => r.data) : null;
+    if (!chunks) return c.json({ ok: false, error: 'attachment_too_large' }, 413);
+    totalBytes = chunks.reduce((n, d) => n + b64RawLen(d), 0);
   }
 
   const RAW_TYPE = (row.content_type || '').toLowerCase().split(';')[0].trim();
@@ -313,13 +493,68 @@ app.get('/attachment/:attId', requireUser, async (c) => {
   const inline = disp === 'inline' && !ACTIVE.has(RAW_TYPE) && INLINE_OK(RAW_TYPE);
   const name = (row.filename || 'attachment').replace(/[\r\n"\\]/g, '_');
   const ascii = name.replace(/[^\w.\- ]/g, '_');
-  const headers: Record<string, string> = {
+  const baseHeaders: Record<string, string> = {
     'content-type': inline ? safeType : 'application/octet-stream',
     'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
     'x-content-type-options': 'nosniff',
+    'accept-ranges': 'bytes',
   };
-  if (!inline) headers['content-security-policy'] = "default-src 'none'; sandbox";
-  return new Response(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)).buffer as ArrayBuffer, { headers });
+  if (!inline) baseHeaders['content-security-policy'] = "default-src 'none'; sandbox";
+
+  // resolve the requested byte window (single range only — enough for
+  // players and PDF viewers; multi-range stays a 200)
+  let start = 0;
+  let end = totalBytes - 1;
+  let partial = false;
+  const rangeHeader = c.req.header('range');
+  const rm = rangeHeader ? rangeHeader.match(/^bytes=(\d*)-(\d*)$/i) : null;
+  if (rm && (rm[1] !== '' || rm[2] !== '')) {
+    if (rm[1] === '') {
+      const suf = Math.min(parseInt(rm[2], 10), totalBytes);
+      start = totalBytes - suf;
+      end = totalBytes - 1;
+    } else {
+      start = Math.min(parseInt(rm[1], 10), totalBytes);
+      end = rm[2] === '' ? totalBytes - 1 : Math.min(parseInt(rm[2], 10), totalBytes - 1);
+    }
+    if (start > end || start >= totalBytes) {
+      return new Response(null, { status: 416, headers: { 'content-range': `bytes */${totalBytes}` } });
+    }
+    partial = true;
+  }
+
+  const slice = (bytes: Uint8Array): Uint8Array => (start === 0 && end === bytes.length - 1) ? bytes : bytes.subarray(start, end + 1);
+  let body: Uint8Array;
+  if (chunks) {
+    const parts: Uint8Array[] = [];
+    let off = 0;
+    for (const d of chunks) {
+      const len = b64RawLen(d);
+      if (end >= off && start < off + len) {
+        const piece = decodeB64(d);
+        const s = Math.max(0, start - off);
+        const e = Math.min(len, end - off + 1);
+        parts.push(piece.subarray(s, e));
+      }
+      off += len;
+    }
+    const size = parts.reduce((n, p) => n + p.length, 0);
+    const out = new Uint8Array(size);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    body = out;
+  } else {
+    body = slice(decodeB64(b64));
+  }
+
+  const headers: Record<string, string> = { ...baseHeaders };
+  if (partial) {
+    headers['content-range'] = `bytes ${start}-${end}/${totalBytes}`;
+  }
+  return new Response(body.buffer.slice(body.byteOffset, body.byteOffset + body.length) as ArrayBuffer, {
+    status: partial ? 206 : 200,
+    headers,
+  });
 });
 
 // ---------- compose / send ----------
@@ -332,7 +567,7 @@ app.post('/send', requireUser, async (c) => {
   // the owner's provider account until it gets suspended. 20 / 10 min / IP.
   if (!(await rateLimit(c.env, clientIp(c), 'send', 20))) return c.json({ ok: false, error: 'rate_limited' }, 429);
   const body = await c.req.json<{
-    from_address_id?: string; to?: string; subject?: string; text?: string; html?: string;
+    from_address_id?: string; to?: string; cc?: string; bcc?: string; subject?: string; text?: string; html?: string;
     attachments?: { filename?: string; content_type?: string; content_b64?: string }[];
   }>().catch(() => null);
   const to = clean(body?.to, 120);
@@ -341,6 +576,19 @@ app.post('/send', requireUser, async (c) => {
   const html = typeof body?.html === 'string' ? body.html.slice(0, 300_000) : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return c.json({ ok: false, error: 'invalid_recipient' }, 400);
   if (!text && !html) return c.json({ ok: false, error: 'empty_body' }, 400);
+
+  // v3.2.5 — Cc/Bcc: comma-separated recipient lists, each address
+  // validated, ten per field. A bad address is a field-level error the
+  // composer shows on the field itself, never a silent drop.
+  const splitRcps = (raw: unknown): string[] | null => {
+    if (typeof raw !== 'string' || !raw.trim()) return [];
+    const list = raw.split(/[,;]+/).map((s) => s.trim()).filter(Boolean);
+    if (list.length > 10) return null;
+    return list.every((a) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)) ? list : null;
+  };
+  const cc = splitRcps(body?.cc);
+  const bcc = splitRcps(body?.bcc);
+  if (cc === null || bcc === null) return c.json({ ok: false, error: 'invalid_recipient' }, 400);
 
   // v3.2.3 — outgoing attachments caught up with the incoming path and with
   // Gmail: 20 files, 20 MB each, 20 MB per letter (Brevo's own total ceiling).
@@ -379,7 +627,7 @@ app.post('/send', requireUser, async (c) => {
   if (provider === 'none') return c.json({ ok: false, error: 'sending_not_configured' }, 409);
 
   const res = await sendViaProvider(c.env, {
-    to, subject, text, html, replyTo: from.address,
+    to, subject, text, html, replyTo: from.address, cc, bcc,
     attachments: attachments.map(({ filename, content_type, content_b64 }) => ({ filename, content_type, content_b64 })),
   });
   if (!res.ok) return c.json({ ok: false, error: 'send_failed', detail: res.error }, 502);
@@ -391,6 +639,8 @@ app.post('/send', requireUser, async (c) => {
   const sentHeaders = [
     { k: 'from', v: from.address },
     { k: 'to', v: to },
+    ...(cc.length ? [{ k: 'cc', v: cc.join(', ') }] : []),
+    ...(bcc.length ? [{ k: 'bcc', v: bcc.join(', ') }] : []),
     { k: 'subject', v: subject },
     { k: 'date', v: new Date().toUTCString() },
     ...(res.id ? [{ k: 'message-id', v: res.id }] : []),
@@ -425,10 +675,12 @@ app.post('/send', requireUser, async (c) => {
           await c.env.DB.prepare(
             'INSERT INTO attachments (id, email_id, filename, content_type, size, content_b64, chunks, content_id) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)'
           ).bind(attId, emailId, a.filename, a.content_type, a.size, Math.ceil(a.content_b64.length / CHUNK_B64)).run();
+          // one batch instead of ~17 sequential round-trips per 20 MB file
+          const stmts: D1PreparedStatement[] = [];
           for (let i = 0, off = 0; off < a.content_b64.length; i++, off += CHUNK_B64) {
-            await c.env.DB.prepare('INSERT INTO attachment_chunks (att_id, idx, data) VALUES (?, ?, ?)')
-              .bind(attId, i, a.content_b64.slice(off, off + CHUNK_B64)).run();
+            stmts.push(c.env.DB.prepare('INSERT INTO attachment_chunks (att_id, idx, data) VALUES (?, ?, ?)').bind(attId, i, a.content_b64.slice(off, off + CHUNK_B64)));
           }
+          await c.env.DB.batch(stmts);
         }
       } catch {
         // pre-0014 database: the old single-row shape, best effort

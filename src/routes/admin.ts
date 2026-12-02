@@ -201,12 +201,17 @@ app.get('/sessions', requireAdmin, async (c) => {
 });
 
 app.post('/sessions/revoke', requireAdmin, async (c) => {
-  const body = await c.req.json<{ created_at?: number; ip?: string; ua?: string }>().catch(() => null);
+  const body = await c.req.json<{ created_at?: number; ip?: string; ua?: string; user_id?: string }>().catch(() => null);
   if (typeof body?.created_at !== 'number' || !body?.ip) return c.json({ ok: false, error: 'bad_request' }, 400);
   // sessions are identified by (created_at, ip) — a millisecond-precise login
-  // moment from one IP; the raw token never travels through the API
-  const r = await c.env.DB.prepare('DELETE FROM sessions WHERE created_at = ? AND ip = ?')
-    .bind(body.created_at, body.ip).run();
+  // moment from one IP; the raw token never travels through the API.
+  // v3.2.5 — the row's user_id rides along when the caller has it (the
+  // devices card always does): a (created_at, ip) collision across two
+  // users can then never delete the wrong row.
+  const withUser = typeof body.user_id === 'string' && body.user_id
+    ? ' AND user_id = ?' : '';
+  const r = await c.env.DB.prepare(`DELETE FROM sessions WHERE created_at = ? AND ip = ?${withUser}`)
+    .bind(body.created_at, body.ip, ...(withUser ? [body.user_id] : [])).run();
   return c.json({ ok: true, removed: r.meta?.changes ?? 0 });
 });
 

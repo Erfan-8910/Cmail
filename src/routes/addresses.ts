@@ -18,7 +18,9 @@ app.get('/domains', requireOwner, async (c) => {
   const u = c.get('user') as SessionUser;
   const admin = u.role === 'admin';
   const { results } = admin
-    ? await c.env.DB.prepare('SELECT * FROM domains ORDER BY created_at DESC').all<{ id: string; name: string; label: string | null; active: number; catch_all: number; created_at: number }>()
+    // v3.2.5 — explicit columns: lifecycle internals (verify_code/verify_expires)
+    // no longer ride every admin domains response
+    ? await c.env.DB.prepare('SELECT id, name, label, active, catch_all, status, stage, created_at FROM domains ORDER BY created_at DESC').all<{ id: string; name: string; label: string | null; active: number; catch_all: number; created_at: number }>()
     // members only ever see domains that finished registration — drafts and
     // verifying ones are the admin's construction site
     : await c.env.DB.prepare("SELECT id, name, label FROM domains WHERE active = 1 AND status IN ('verified', 'unverified') ORDER BY created_at").all<{ id: string; name: string; label: string | null }>();
@@ -26,12 +28,14 @@ app.get('/domains', requireOwner, async (c) => {
     `SELECT d.id, COUNT(a.id) AS n FROM domains d LEFT JOIN addresses a ON a.domain_id = d.id GROUP BY d.id`
   ).all<{ id: string; n: number }>();
   const countMap = new Map((counts.results ?? []).map((r) => [r.id, r.n]));
-  // setup health: when the last inbound mail landed on each domain (null = nothing ever arrived)
+  // setup health: when the last inbound mail landed on each domain (null = nothing ever arrived).
+  // v3.2.5 — reads the denormalized addresses.last_mail_at instead of joining
+  // the whole emails table on every call (the join scanned every mail row for
+  // every domain, on every domains load).
   const lasts = await c.env.DB.prepare(
-    `SELECT d.id AS id, MAX(e.received_at) AS last_mail
+    `SELECT d.id AS id, MAX(a.last_mail_at) AS last_mail
      FROM domains d
      LEFT JOIN addresses a ON a.domain_id = d.id
-     LEFT JOIN emails e ON e.address_id = a.id
      GROUP BY d.id`
   ).all<{ id: string; last_mail: number | null }>();
   const lastMap = new Map((lasts.results ?? []).map((r) => [r.id, r.last_mail]));

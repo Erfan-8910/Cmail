@@ -69,6 +69,19 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env): P
   let addr = await db.prepare('SELECT id, user_id, expires_at, forward_to, kind FROM addresses WHERE address = ?').bind(to)
     .first<{ id: string; user_id: string; expires_at: number | null; forward_to: string | null; kind: string }>();
 
+  // v3.2.5 — plus-tagging a REAL mailbox never misses: user+tag@domain now
+  // falls back to the base mailbox user@domain, so the letter lands where it
+  // belongs instead of leaking into a fresh catch-all temp inbox
+  // (usertag@domain) that silently silos the mail for a day.
+  if (!addr && to.includes('@') && to.split('@')[0].includes('+')) {
+    const at = to.indexOf('@');
+    const base = `${to.slice(0, at).split('+')[0]}@${to.slice(at + 1)}`;
+    if (base && base !== to) {
+      addr = await db.prepare('SELECT id, user_id, expires_at, forward_to, kind FROM addresses WHERE address = ?').bind(base)
+        .first<{ id: string; user_id: string; expires_at: number | null; forward_to: string | null; kind: string }>();
+    }
+  }
+
   // catch-all: create a temporary inbox on the fly for unknown recipients
   if (!addr && domain && domain.active && domain.catch_all) {
     const owner = await firstAdminId(env);
