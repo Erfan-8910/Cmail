@@ -249,7 +249,7 @@ export function renderAbout(root) {
       )),
   );
 
-  const made = h('p', { class: 'ab-made' }, t('madeBy'), h('span', { class: 'ab-made__heart', 'aria-label': 'heart' }, icon('heart')), t('madeByTail'), h('span', { class: 'version-pill' }, `Cmail v${VERSION} · ${FA(2025)}`));
+  const made = h('p', { class: 'ab-made' }, t('madeBy'), h('span', { class: 'ab-made__heart', 'aria-label': 'heart' }, icon('heart')), t('madeByTail'), h('span', { class: 'version-pill' }, `Cmail v${VERSION} · ${FA(new Date().getFullYear())}`));
 
   app.append(
     h('div', { class: 'page-head' },

@@ -56,6 +56,34 @@ Hand someone limited access to one or several of your inboxes — their own user
 - **Suspension, on your terms:** suspend any credential manually and choose what its clock does — **Freeze time** (nothing burns while suspended) or **Keep counting down** (suspension eats the remaining time). A suspended guest can still sign in but the frozen page answers, showing the remaining time. A credential left with **no mailbox assigned** suspends itself instead of vanishing — assign a mailbox again and it wakes up on its own. Deleting an inbox that is still shared warns you first, because it also leaves every guest who holds it.
 - **One truth for 2FA codes:** a key the guest adds to a shared mailbox is the same row you see — the live code on your side and on theirs is always identical.
 
+## Search — the operator set
+
+The inbox search understands Gmail-style operators, freely combinable, and escapes wildcards (a literal `100%` matches `100%`):
+
+| Operator | Finds |
+|---|---|
+| `from:alice` | letters from that sender (name or address) |
+| `to:boss@x.com` | letters to that recipient |
+| `subject:invoice` | words in the subject |
+| `text:tracking` | words in the plain-text body |
+| `folder:Ops` | letters filed in a folder by name |
+| `has:attachment` | letters carrying files |
+| `is:unread` / `is:read` | by read state |
+| `is:starred` | by the star |
+| `before:2026-01-01` / `after:2026-01-01` | by arrival date |
+
+Plain words still search subject, sender, recipient and preview at once. The search box's tooltip carries the same list.
+
+## The music player — it stays on stage
+
+A song or voice note keeps playing while you browse: the bar lives outside the router and only retires on sign-out, the privacy wipe or an account switch. The lock screen answers too (Media Session): play/pause, previous/next, seek — with the song's real title and sender. Speed cycling, the wave seek, volume on desktop and the letter's playlist are all one thumb away.
+
+## Compose — Cc/Bcc, signatures, templates
+
+- **Cc / Bcc:** the chip beside *To* unfolds both fields; every address is validated in place (comma-separated, up to 10 each) before anything is sent.
+- **Signature:** write one per account in the account modal (its identity card). The composer appends it while the sheet is still empty and carries a tool key to insert it later.
+- **Templates:** the composer's template tool saves the current subject + body under a name you pick and brings any of them back in two taps; templates live server-side, so they survive browsers.
+
 ## ⌘K — the command palette
 
 Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxes (All inboxes included), run actions like cleanup or logout, and search your mail live while you type.
@@ -69,12 +97,17 @@ Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxe
 | `Enter` or `o` | open the pointed mail |
 | `x` | select / deselect |
 | `s` | star / unstar |
+| `#` | delete the pointed mail (6 s undo) |
+| `r` | reply to the pointed mail |
+| `c` | new email |
+| `e` | archive into the account's Archive folder |
+| `?` | the shortcut sheet |
 | `Esc` | clear selection, close the reader |
 | <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> | command palette |
 
 ## Make it yours
 
-**Settings → Appearance:** Dark or Daylight, thirteen named color moods, Persian (RTL) or English — all applied instantly and remembered.
+**Settings → Appearance:** Dark or Daylight, fourteen named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns dark + green in one press), Persian (RTL) or English — all applied instantly and remembered.
 
 **Settings → Security:** change password, enable TOTP two-factor, switch username-at-sign-in.
 
