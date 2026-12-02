@@ -190,7 +190,7 @@ const uReplay = await req('POST', '/api/auth/verify-unlock', { mode: 'totp', cod
 ok('REPLAY of the spent code is refused', uReplay.status === 401 && uReplay.data?.error === 'invalid_code', `${uReplay.status} ${JSON.stringify(uReplay.data)}`);
 const uPrev = await req('POST', '/api/auth/verify-unlock', { mode: 'totp', code: totpNow(rSecret, Date.now() - 30000) }, cookie);
 ok('an OLDER step cannot open either', uPrev.status === 401 && uPrev.data?.error === 'invalid_code', `${uPrev.status} ${JSON.stringify(uPrev.data)}`);
-const uNext = await req('POST', '/api/auth/verify-unlock', { mode: 'totp', code: totpNow(rSecret, Date.now() + 31000) }, cookie);
+const uNext = await req('POST', '/api/auth/verify-unlock', { mode: 'totp', code: totpNow(rSecret, (Math.floor(Date.now() / 1000 / 30) + 1) * 30_000 + 5000) }, cookie);
 ok('a FUTURE step (+1 clock drift) still opens', uNext.data?.ok === true, JSON.stringify(uNext.data));
 const dReplay = await req('POST', '/api/auth/totp/disable', { current: PW3, code: codeNow }, cookie);
 ok('the spent unlock code still serves the OTHER door (disable — per-door rule)', dReplay.data?.ok === true, JSON.stringify(dReplay.data));
