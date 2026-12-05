@@ -429,7 +429,8 @@ Verified end-to-end, 21/21 checks: the second install came up with its own empty
 </details>
 
 <details>
-<summary><b>2.5 — the account circle and a page for every email</b></summary>
+<summary>
+  <b>2.5 — the account circle and a page for every email</b></summary>
 
 - The avatar at the top opens a real account switcher, the way you know from the big clients: every mailbox with its details — mails received, 2FA codes held, unread count — plus **Add another account** and a manage / settings / sign-out row. One click moves the whole app into that account's space.
 - Every email gets its own page with its own URL (`#/mail/m/:id`), a real back button, older/newer arrows and the full action bar. No more popups over the list.
