@@ -26,35 +26,14 @@ The whole ecosystem runs inside the Cloudflare account you already own. Incoming
 
 What you get is a personal mail space you genuinely own: the domain, the data, the keys. Burner addresses for signups, permanent boxes for real work, a colored note under any message, a built-in 2FA vault, outgoing mail from your own domain — all in one liquid-glass panel that speaks Persian and English.
 
-## The feature wall
-
+## 📬 The inbox and its letters
 | | |
 |---|---|
 | 🖨️ **The print studio — letters become paperwork** | Every letter wears a **Print / PDF** button. One press builds a real sheet: textured paper with grain and laid lines, a letterhead with **your own mark** (upload it in Settings), and an official round stamp drawn live in SVG — double ring, star arc, laurel, the ribbon, and a plaque carrying the **exact date and time from your device**. Wavy cancellation lines cross the corner; *Save as PDF* and it's paperwork. |
-| 📎 **Real outgoing attachments** | The composer takes **files and images** — up to twenty files, 20 MB each, 20 MB per letter (Gmail's own ceiling) — with live image thumbnails and desktop-style drag-and-drop onto the body. They go out through your provider *and* stay in the sent copy, downloadable exactly like incoming mail — with Cc/Bcc, per-account signatures and reusable templates beside them. |
-| ⭕ **The account circle — the only switcher** | Every mailbox is its own account. The circle at the top of the page is the one and only place accounts switch — each account shows its tiny details before you even enter: how many mails it received, how many 2FA codes it holds, what's unread. Add another account from the same panel. Nothing inside the inbox, the sidebar or the folders ever jumps accounts by accident. |
 | 📂 **The identity oval and the one big card** | The inbox reads the way a grown-up mail client reads: the account's **identity oval** — its face, its name and its full address with a one-tap copy button — sits above one living card that holds the entire mailbox. A toolbar with a select-all box, a refresh and a breathing auto-refresh dot; single-line rows (face · sender · subject — preview · star · time); the folder rail beside it with **All · Unread · Starred · Noted** and live counts — plus **your own folders per account**, each with a color dot, a counter and an optional sender rule that files incoming mail by itself. |
 | 📄 **Every email gets its own page** | Opening a message navigates to a real page of its own — its own URL, its own back button, older/newer arrows — never a popup floating over your list. HTML mail renders sanitized inside a sandboxed frame; plain text has its own toggle. |
 | ⏱️ **The inbox breathes on its own** | Every 10 seconds the inbox quietly pulls for new mail, highlights what just landed and syncs the unread badges — no refresh button rituals. And nothing loads in silence: a thin living progress bar rides the top of the page the moment anything drags, and the inbox's own status strip says what is happening. |
-| 🩺 **System health, on stage** | A full health report in Settings: D1 connection with live latency, every table with its row count and column state, the cron heartbeat, and the mail flow — each with its own fix button. |
-| 🚨 **Problems announce themselves** | When something serious breaks — D1 unreachable, tables missing, schema outdated, mail stalled — a banner appears above the app with the cause and the one-press fix. You hear it from your app first, never from a broken inbox. |
-| 🌐 **Domain connect wizard** | Add a domain and it takes your hand: a crisp connect guide, then a verification code you mail to your own domain. The screen re-checks itself every few seconds until the loop proves itself — and mailboxes unlock. Walked away mid-way? The draft waits in the setup screen and on the domains page with a **Continue** button — nobody ever retypes a domain. |
-| 🎨 **A room that matches your color** | The whole environment repaints with the palette you pick — **fourteen palettes named after their actual color** (orchid and sand joined in 3.2.5), each one re-tinting the stage glow, the beams, the glass and every accent in one breath. One living backdrop, always alive — no settings row needed. |
-| 🔎 **D1 inspector** | The setup screen lists every expected table with its row count; build the missing ones with a button, drop the strays, keep your database honest. The health tab carries the same inspector, forever. |
 | 🗒️ **Notes on emails** | A colored personal note under any message — order numbers, tracking links, anything. Search finds it instantly. |
-| 👤 **Every inbox is an account** | Each mailbox behaves like a standalone account: its mail, its private notes and its own 2FA codes stay inside that space. |
-| 🔐 **2FA vault — account by account** | A built-in authenticator: live 6-digit codes with a countdown ring, sealed with AES-256-GCM, 77 built-in marks. The vault always opens on the account you are in — and **folders belong to one account each**, so account B's groupings can never swallow account A's keys. |
-| ❄️ **Frozen until you decide** | The compose button and the temp-address vault wear an icy snowflake-and-padlock badge while their authorization is missing — the logo stays, the badge tells the truth. Grant the responsibility once and the badge flips to an open flame; the dialog never asks twice. |
-| 🤝 **Share a mailbox — or five** | Hand anyone a guest credential for **as many mailboxes as you pick**: its own username/password (always viewable again, **Regenerate** rolls a fresh pair), a permission list (read · star · archive · delete · send · notes), an expiry with presets, a device cap, even a welcome note the guest reads on arrival. Every credential carries its own **device list** and **session list** — disable any of them on the spot — plus live audit, one-press kick, instant revoke and a manual suspension switch with a **freeze-time / keep-counting** choice. Guests sign in through the **Shared access** door on the login card, live under a compact **Dynamic Island**, and see nothing but what you handed over — unauthorized controls never render at all. |
-| 🛡️ **Account 2FA** | Signing in itself can be protected with TOTP. |
-| 📤 **Outgoing mail — optional** | Connect Brevo or Resend with one API key and send from your own domain, with a real test probe. It never gates the rest of the app. |
-| ⌘ **Command palette** | Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to anything, run actions, search mail live as you type. |
-| 🧹 **Auto-cleanup** | An hourly cron expires temporary inboxes and purges old mail — and its heartbeat shows up in the health tab. |
-| 🌙 **Liquid-glass UI** | Dark & Daylight themes, fourteen color palettes named by their color, one living backdrop, Persian (RTL) + English — AA-contrast meta text and a settings room with a sticky section rail, live search and one-press reset. |
-| 📱 **Truly responsive** | From a 320px phone to a 1920px desktop — panes fold into drawers and bottom sheets. |
-| 🔒 **Your data, your rules** | Your D1, your keys, your domain. Nobody else holds your mail. |
-
-## The gallery
 
 <div align="center">
 
@@ -66,29 +45,61 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|
 | <img src="docs/img/en/ctxmenu.png" width="620" alt="Inbox context menu — Print / PDF, copy sender address, move to folder, delete"> |
 
-| **The account circle** — the one and only place accounts switch, with each account's details before you even enter |
-|---|
-| <img src="docs/img/en/switcher.png" width="620" alt="Account switcher — per-account mails, 2FA codes, unread badge, add account"> |
-
 | **One email, one page** — its own URL, back button and action bar; never a popup. The letter's own pictures render **in their place** — `cid:` references become real images, the cover art sits exactly where the sender put it |
 |---|
 | <img src="docs/img/en/reader.png" width="620" alt="Dedicated email page — back to inbox, older/newer, star, Print / PDF, note, inline cover art"> |
 
-| **The player takes the stage** — a song starts and the window **descends from the top edge with a spring**: an aurora breathing behind the glass, an equalizer dancing with the sound, the letter's audio files as one playlist with next/prev, a wave seek that previews under the finger and commits on the release, speed cycling, volume and the honest download — all from the bar itself; tap it and the full window unfolds: a spinning vinyl disc, the visible queue, the comet knob |
-|---|
-| <img src="docs/img/en/player.png" width="620" alt="The audio player descended from the top edge — aurora glow, dancing equalizer, playlist, wave seek with the comet knob, speed and volume"> |
+</div>
 
-| **The fuel gauge** — one D1 database is the whole disk, and the card owns it: a ring that draws itself in, bytes and percentage counting up, a segmented bar growing from zero, a live mini rail per kind, and the quota editor with the auto-clean permission |
-|---|
-| <img src="docs/img/en/storage.png" width="620" alt="Storage management — animated ring gauge, segmented bar, per-kind rows, quota editor"> |
 
-| **Mission control for your database** — a score ring that reads the database itself, connection, tables, cron heartbeat, mail flow; every problem carries its own fix button |
+## ⭕ Accounts and sharing
+| | |
+|---|---|
+| ⭕ **The account circle — the only switcher** | Every mailbox is its own account. The circle at the top of the page is the one and only place accounts switch — each account shows its tiny details before you even enter: how many mails it received, how many 2FA codes it holds, what's unread. Add another account from the same panel. Nothing inside the inbox, the sidebar or the folders ever jumps accounts by accident. |
+| 👤 **Every inbox is an account** | Each mailbox behaves like a standalone account: its mail, its private notes and its own 2FA codes stay inside that space. |
+| 🤝 **Share a mailbox — or five** | Hand anyone a guest credential for **as many mailboxes as you pick**: its own username/password (always viewable again, **Regenerate** rolls a fresh pair), a permission list (read · star · archive · delete · send · notes), an expiry with presets, a device cap, even a welcome note the guest reads on arrival. Every credential carries its own **device list** and **session list** — disable any of them on the spot — plus live audit, one-press kick, instant revoke and a manual suspension switch with a **freeze-time / keep-counting** choice. Guests sign in through the **Shared access** door on the login card, live under a compact **Dynamic Island**, and see nothing but what you handed over — unauthorized controls never render at all. |
+| 🛡️ **Account 2FA** | Signing in itself can be protected with TOTP. |
+
+<div align="center">
+
+| **The account circle** — the one and only place accounts switch, with each account's details before you even enter |
 |---|
-| <img src="docs/img/en/health.png" width="620" alt="System health — score ring, D1 connection, tables and columns, cron heartbeat, mail flow"> |
+| <img src="docs/img/en/switcher.png" width="620" alt="Account switcher — per-account mails, 2FA codes, unread badge, add account"> |
+
+| **One account, one card** — stat strip, expiry countdown, one-click entry |
+|---|
+| <img src="docs/img/en/addresses.png" width="620" alt="Addresses — permanent and temporary inboxes with TTL and forwarding"> |
+
+</div>
+
+
+## 🔐 The 2FA vault
+| | |
+|---|---|
+| 🔐 **2FA vault — account by account** | A built-in authenticator: live 6-digit codes with a countdown ring, sealed with AES-256-GCM, 77 built-in marks. The vault always opens on the account you are in — and **folders belong to one account each**, so account B's groupings can never swallow account A's keys. |
+| ❄️ **Frozen until you decide** | The compose button and the temp-address vault wear an icy snowflake-and-padlock badge while their authorization is missing — the logo stays, the badge tells the truth. Grant the responsibility once and the badge flips to an open flame; the dialog never asks twice. |
+
+<div align="center">
 
 | **The account's own vault** — live codes scoped per account, **folders bound to that account**; temp addresses wear the frozen badge until you decide |
 |---|
 | <img src="docs/img/en/vault.png" width="620" alt="2FA vault — per-account codes and folders, live countdown rings"> |
+
+</div>
+
+
+## 📎 Attachments and outgoing mail
+| | |
+|---|---|
+| 📎 **Real outgoing attachments** | The composer takes **files and images** — up to twenty files, 20 MB each, 20 MB per letter (Gmail's own ceiling) — with live image thumbnails and desktop-style drag-and-drop onto the body. They go out through your provider *and* stay in the sent copy, downloadable exactly like incoming mail — with Cc/Bcc, per-account signatures and reusable templates beside them. |
+| 📤 **Outgoing mail — optional** | Connect Brevo or Resend with one API key and send from your own domain, with a real test probe. It never gates the rest of the app. |
+
+## 🌐 Domains
+| | |
+|---|---|
+| 🌐 **Domain connect wizard** | Add a domain and it takes your hand: a crisp connect guide, then a verification code you mail to your own domain. The screen re-checks itself every few seconds until the loop proves itself — and mailboxes unlock. Walked away mid-way? The draft waits in the setup screen and on the domains page with a **Continue** button — nobody ever retypes a domain. |
+
+<div align="center">
 
 | **Every domain, one card** — lifecycle trail, stat strip, Active & Catch-all keys, a heartbeat ring when mail is flowing; the Details button opens the full dossier |
 |---|
@@ -98,9 +109,40 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|
 | <img src="docs/img/en/domain-details.png" width="620" alt="Domain dossier — live DNS status and full troubleshooting with the correct records"> |
 
-| **One account, one card** — stat strip, expiry countdown, one-click entry |
+</div>
+
+
+## 🩺 Health, storage and self-repair
+| | |
+|---|---|
+| 🩺 **System health, on stage** | A full health report in Settings: D1 connection with live latency, every table with its row count and column state, the cron heartbeat, and the mail flow — each with its own fix button. |
+| 🚨 **Problems announce themselves** | When something serious breaks — D1 unreachable, tables missing, schema outdated, mail stalled — a banner appears above the app with the cause and the one-press fix. You hear it from your app first, never from a broken inbox. |
+| 🔎 **D1 inspector** | The setup screen lists every expected table with its row count; build the missing ones with a button, drop the strays, keep your database honest. The health tab carries the same inspector, forever. |
+| 🧹 **Auto-cleanup** | An hourly cron expires temporary inboxes and purges old mail — and its heartbeat shows up in the health tab. |
+
+<div align="center">
+
+| **The fuel gauge** — one D1 database is the whole disk, and the card owns it: a ring that draws itself in, bytes and percentage counting up, a segmented bar growing from zero, a live mini rail per kind, and the quota editor with the auto-clean permission |
 |---|
-| <img src="docs/img/en/addresses.png" width="620" alt="Addresses — permanent and temporary inboxes with TTL and forwarding"> |
+| <img src="docs/img/en/storage.png" width="620" alt="Storage management — animated ring gauge, segmented bar, per-kind rows, quota editor"> |
+
+| **Mission control for your database** — a score ring that reads the database itself, connection, tables, cron heartbeat, mail flow; every problem carries its own fix button |
+|---|
+| <img src="docs/img/en/health.png" width="620" alt="System health — score ring, D1 connection, tables and columns, cron heartbeat, mail flow"> |
+
+</div>
+
+
+## 🎨 The look and the feel
+| | |
+|---|---|
+| 🎨 **A room that matches your color** | The whole environment repaints with the palette you pick — **fourteen palettes named after their actual color** (orchid and sand joined in 3.2.5), each one re-tinting the stage glow, the beams, the glass and every accent in one breath. One living backdrop, always alive — no settings row needed. |
+| ⌘ **Command palette** | Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to anything, run actions, search mail live as you type. |
+| 🌙 **Liquid-glass UI** | Dark & Daylight themes, fourteen color palettes named by their color, one living backdrop, Persian (RTL) + English — AA-contrast meta text and a settings room with a sticky section rail, live search and one-press reset. |
+| 📱 **Truly responsive** | From a 320px phone to a 1920px desktop — panes fold into drawers and bottom sheets. |
+| 🔒 **Your data, your rules** | Your D1, your keys, your domain. Nobody else holds your mail. |
+
+<div align="center">
 
 | **One keystroke from anywhere to everywhere** |
 |---|
@@ -114,19 +156,19 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|
 | <img src="docs/img/en/mobile.png" width="300" alt="Mobile inbox"> <img src="docs/img/en/mobile-player.png" width="300" alt="Mobile reader with the risen audio player"> |
 
-| **The front door** — centered card, living aurora, recovery guide built in |
-|---|
-| <img src="docs/img/en/login.png" width="560" alt="Sign-in — centered card, aurora stage, recovery guide"> |
-
-| **About** — the maker card, the update check and the Climind-W ribbon |
-|---|
-| <img src="docs/img/en/about.png" width="620" alt="About panel with the update-check card and the Climind-W ribbon"> |
-
 </div>
 
 ## What's new in 3.2.6 — the player becomes a window, and every number learns the truth
 
 3.2.6 is the media release the panel was asking for: the music player stops being a bar and becomes a **window that descends from the top of the page**, videos get their own professional player, pictures get hands, the download button can no longer hand you a useless file — and the unread badge finally says what you can actually see.
+
+<div align="center">
+
+| **The player takes the stage** — a song starts and the window **descends from the top edge with a spring**: an aurora breathing behind the glass, an equalizer dancing with the sound, the letter's audio files as one playlist with next/prev, a wave seek that previews under the finger and commits on the release, speed cycling, volume and the honest download — all from the bar itself; tap it and the full window unfolds: a spinning vinyl disc, the visible queue, the comet knob |
+|---|
+| <img src="docs/img/en/player.png" width="620" alt="The audio player descended from the top edge — aurora glow, dancing equalizer, playlist, wave seek with the comet knob, speed and volume"> |
+
+</div>
 
 - 🎬 **The player hangs from the top — and unfolds into a window.** The bar now **descends from the top edge with a spring**, right under the pill bar, the Climind-W way. Tap its body and the full player window unfolds in place: a **vinyl disc that spins while the sound flows**, the letter's audios as a **visible queue** with the playing row lit, a thumb-wide seek rail with a **glowing comet knob**, the clocks on both ends, and every control — play, prev/next, volume, speed, download, collapse. <kbd>Space</kbd> toggles, <kbd>←</kbd>/<kbd>→</kbd> scrub, <kbd>Esc</kbd> folds the window first and closes the bar second.
 - 🧲 **Seeking without the stutter.** The rail answers the finger **instantly** — the fill, the knob and the clock preview while you drag — and the stream itself jumps **once, on the release**. The old per-move `currentTime` storm (every move re-seeking the decoder: the hang you felt) is gone; the paint loop is a `requestAnimationFrame` clock, not the 4 Hz `timeupdate` drip, so the fill glides; the **buffered trail** shows how much of the song has already arrived. And the rail finally learned direction: in Persian the fill grows from the right edge and dragging mirrors with it — 3.2.5 dragged the song backwards in RTL.
@@ -159,6 +201,8 @@ Tested: `tsc` clean, i18n parity **985/985**, the security matrix **111/111** on
 
 Tested: `tsc` clean, i18n parity **975/975**, the security matrix **111/111** on a fresh install, the v3.2 feature E2E **22/22**, the v3.2.2 suite **29/29**, the v3.2.3 suite **14/14**, and the new v3.2.5 suite **47/47** — search operators, LIKE escaping, the folder filter, read-all, signatures/templates, byte-exact ranged reads (206/416), Cc/Bcc validation gates and the full diagnostics rule table.
 
+</details>
+
 <details>
 <summary><b>3.2.3 — the song finally lands, and the letter shows its own pictures</b></summary>
 
@@ -171,6 +215,8 @@ Tested: `tsc` clean, i18n parity **975/975**, the security matrix **111/111** on
 - 🧭 **One truth for “storage used”.** The Settings tiles and the fuel gauge told two different stories about the same disk: the tile summed the **raw wire size** of every letter — a refused 30 MB FLAC that never touched D1 still weighed 30 MB — while the card measured what actually lives in the database. The tile now reads the **same honest bytes** the gauge does (bodies + stored payloads), so the number on top and the number in the card can never disagree again.
 
 Tested: `tsc` clean, i18n parity **938/938**, the security matrix **111/111** on a fresh install, the v3.2 feature E2E **22/22**, the v3.2.2 suite **29/29**, and the new v3.2.3 suite — a 20 MB chunked read-back byte-exact, refused files named honestly, cid matching across every dress of Content-ID, and the print document built with the cid map.
+
+</details>
 
 <details>
 <summary><b>3.2.2 — attachments grow up, the disk gets a fuel gauge</b></summary>
@@ -461,6 +507,21 @@ Verified end-to-end, 21/21 checks: the second install came up with its own empty
 - The docs split into deploy and usage guides per language, with an animated hero per language, per-language screenshot galleries — every old image retired — and the Persian README in proper RTL.
 
 </details>
+
+
+## 🚪 The front door and the maker card
+
+<div align="center">
+
+| **The front door** — centered card, living aurora, recovery guide built in |
+|---|
+| <img src="docs/img/en/login.png" width="560" alt="Sign-in — centered card, aurora stage, recovery guide"> |
+
+| **About** — the maker card, the update check and the Climind-W ribbon |
+|---|
+| <img src="docs/img/en/about.png" width="620" alt="About panel with the update-check card and the Climind-W ribbon"> |
+
+</div>
 
 ## Who is it for?
 
