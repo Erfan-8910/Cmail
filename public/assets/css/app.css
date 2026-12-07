@@ -2708,6 +2708,16 @@ button.note-panel__head { cursor: pointer; }
   cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--acc);
   display: flex; align-items: center; gap: 7px; list-style: none;
 }
+/* v3.3.0 — the cron card's recent-runs log: one quiet line per sweep */
+.health__cronlog { display: grid; gap: 6px; margin: 10px 0 2px; }
+.health__cronrow {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border: 1px solid var(--stroke);
+}
+.health__cronrow .mono:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.health__cronrow .chip { flex: none; }
 .health__checklist summary::-webkit-details-marker { display: none; }
 .health__checklist summary svg { width: 14px; height: 14px; }
 .health__checklist ol { margin: 10px 0 2px; padding-inline-start: 20px; }
@@ -4203,7 +4213,16 @@ button.att-card { cursor: pointer; color: var(--fg); }
   transition: grid-template-rows .45s cubic-bezier(.22,1.2,.36,1), opacity .3s var(--ease);
 }
 .island.is-open .island__full { grid-template-rows: 1fr; opacity: 1; }
-.island__full > * { overflow: hidden; min-height: 0; }
+/* v3.3.0 — ONE clip row: every expanded-face element lives inside it. The
+   old build hung them as direct grid children, so the 0fr collapse only
+   ever sized the first row and the rest grew to natural height — the
+   «collapsed» island stayed a 320×376 blob painted over the page. */
+.island__clip { overflow: hidden; min-height: 0; }
+.island.is-open {
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin;
+  max-height: calc(100vh - var(--shell-top, 76px) - 12px);
+}
 .island__head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 4px; }
 .island__who { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.4; }
 .island__title2 { font-size: 14px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

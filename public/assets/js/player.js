@@ -274,7 +274,12 @@ function build() {
     h('div', { class: 'island__mirow' }, icon('user'), h('span', { class: 'island__mifrom' }, '')),
     h('div', { class: 'island__mirow' }, icon('clock'), h('span', { class: 'island__midate mono' }, '')));
 
-  const expandedFace = h('div', { class: 'island__full' },
+  // v3.3.0 — every expanded-face element lives inside ONE clip row. The old
+  // build made them direct grid children of .island__full: the 0fr collapse
+  // only ever sized the first row, the rest grew to natural height, and the
+  // «collapsed» island stayed a 320×376 blob painted over the page. One
+  // row, one height — collapse really collapses now.
+  const clip = h('div', { class: 'island__clip' },
     h('div', { class: 'island__head' },
       h('div', { class: 'island__who' },
         h('b', { class: 'island__title2' }, ''),
@@ -297,6 +302,8 @@ function build() {
       muteBtn, vol, speedBtn),
     mailInfo,
     queue);
+
+  const expandedFace = h('div', { class: 'island__full' }, clip);
 
   el.append(mini, expandedFace);
   wireRail(rail);

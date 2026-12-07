@@ -4,7 +4,7 @@ import type { Env, AppEnv, SessionUser } from '../util';
 import { uid, now, clean, getSettings, setSetting, hashPassword, passwordStrong, sealText, RE_LOCAL_PART, randomLocalPart, appVersion } from '../util';
 import { requireAdmin, tokenFrom, clientIp, rateLimit } from '../auth';
 import { testProvider } from '../emailout';
-import { scheduledCleanup } from '../emailin';
+import { runCleanupTracked } from '../emailin';
 import { TABLES, EXPECTED } from '../tables';
 import { SCHEMA } from '../generated/schema';
 import { usage, report as storageReport } from '../storage';
@@ -295,9 +295,17 @@ app.get('/health', requireAdmin, async (c) => {
   // ---- 3) background cleanup (cron) heartbeat ----
   let cron_last: number | null = null;
   let install_age_h: number | null = null;
+  let cron_last_ok: boolean | null = null;
+  let cron_last_ms: number | null = null;
+  let cron_log: { t: number; ok: number; ms: number }[] = [];
   try {
-    const s = await getSettings(env, ['last_cron_run']);
+    const s = await getSettings(env, ['last_cron_run', 'cron_last_ok', 'cron_last_ms', 'cron_log']);
     cron_last = s.last_cron_run ? parseInt(s.last_cron_run, 10) : null;
+    // v3.3.0 — the tracked outcome rides with the heartbeat: the settings'
+    // cron card names success or failure, the duration and the recent runs
+    cron_last_ok = s.cron_last_ok === '1' ? true : s.cron_last_ok === '0' ? false : null;
+    cron_last_ms = s.cron_last_ms ? parseInt(s.cron_last_ms, 10) || null : null;
+    try { const p = JSON.parse(s.cron_log ?? '[]'); if (Array.isArray(p)) cron_log = p; } catch { /* a broken line draws as an empty log */ }
     const first = await env.DB.prepare('SELECT MIN(created_at) AS t FROM users').first<{ t: number | null }>();
     if (first?.t) install_age_h = (now() - first.t) / 3600_000;
   } catch { /* tables may not exist yet */ }
@@ -390,7 +398,14 @@ app.get('/health', requireAdmin, async (c) => {
     db: { binding: db_binding, connected, latency_ms },
     tables,
     extras,
-    cron: { last_run: cron_last, age_hours: cron_age_h === null ? null : Math.round(cron_age_h * 10) / 10, dead: cron_dead },
+    cron: {
+      last_run: cron_last,
+      age_hours: cron_age_h === null ? null : Math.round(cron_age_h * 10) / 10,
+      dead: cron_dead,
+      ok: cron_last_ok,
+      last_ms: cron_last_ms,
+      log: cron_log,
+    },
     mail: {
       emails_total, addresses_total, temp_active,
       last_mail, last_mail_age_h: last_mail ? Math.round(((now() - last_mail) / 3600_000) * 10) / 10 : null,
@@ -459,7 +474,7 @@ app.post('/health/repair', requireAdmin, async (c) => {
 // asking for it gets the same 403 every other admin surface gives.
 app.get('/bell', requireAdmin, async (c) => {
   const env = c.env;
-  const flags = await getSettings(env, ['bell_seen_at', 'last_cron_run', 'last_mail_at']);
+  const flags = await getSettings(env, ['bell_seen_at', 'last_cron_run', 'last_mail_at', 'cron_last_ok', 'cron_last_ms', 'cron_log']);
   const seenAt = parseInt(flags.bell_seen_at ?? '0', 10) || 0;
   // 0018 — the badge counts rows the admin has not taken in, per row. A
   // database without the column reports -1 and the old time-based count
@@ -473,6 +488,10 @@ app.get('/bell', requireAdmin, async (c) => {
   const nowMs = now();
   const cronAt = parseInt(flags.last_cron_run ?? '0', 10) || 0;
   const mailAt = parseInt(flags.last_mail_at ?? '0', 10) || 0;
+  // v3.3.0 — the run's outcome rides along: success/failure, how long the
+  // last sweep took, and the recent-runs log the settings' cron card draws
+  let cronLog: { t: number; ok: number; ms: number }[] = [];
+  try { const p = JSON.parse(flags.cron_log ?? '[]'); if (Array.isArray(p)) cronLog = p; } catch { /* a broken line draws as an empty log */ }
   return c.json({
     ok: true,
     now: nowMs,
@@ -490,7 +509,13 @@ app.get('/bell', requireAdmin, async (c) => {
       quota_mb: st.cfg.quota_mb,
       last_cleanup: st.last_cleanup,
     } : null,
-    cron: { last_run: cronAt, age_h: cronAt ? Math.round(((nowMs - cronAt) / 3600_000) * 10) / 10 : null },
+    cron: {
+      last_run: cronAt,
+      age_h: cronAt ? Math.round(((nowMs - cronAt) / 3600_000) * 10) / 10 : null,
+      ok: flags.cron_last_ok === '1' ? true : flags.cron_last_ok === '0' ? false : null,
+      last_ms: parseInt(flags.cron_last_ms ?? '0', 10) || null,
+      log: cronLog,
+    },
     mail: { last_at: mailAt, age_h: mailAt ? Math.round(((nowMs - mailAt) / 3600_000) * 10) / 10 : null },
   });
 });
@@ -524,21 +549,80 @@ app.delete('/bell', requireAdmin, async (c) => {
   return c.json({ ok: true, deleted: n, unseen: 0 });
 });
 
-// v3.2.9 — the health panel's cron error (cron_dead) finally carries its own
+// v3.3.0 — the health panel's cron error (cron_dead) finally carries its own
 // answer: a manual run button that executes exactly what the hourly cron
 // executes — expired temp inboxes swept, retention applied, stale sessions
 // and expired share credentials removed, the fuel gauge checked, the
-// heartbeat re-stamped. The next health check then sees a fresh last_cron_run
-// and the warning retires itself.
+// heartbeat re-stamped. v3.3.0 — the run is TRACKED (outcome + duration +
+// log), and the answer tells the admin which one happened.
 app.post('/maintenance/run', requireAdmin, async (c) => {
   if (!c.env.DB) return c.json({ ok: false, error: 'db_binding_missing' }, 400);
-  const t0 = Date.now();
   try {
-    await scheduledCleanup(c.env);
-    return c.json({ ok: true, ran_in_ms: Date.now() - t0 });
+    const r = await runCleanupTracked(c.env);
+    return c.json({ ok: r.ok, ran_in_ms: r.ms, error: r.ok ? undefined : 'maintenance_failed' }, r.ok ? 200 : 500);
   } catch (e) {
     return c.json({ ok: false, error: 'maintenance_failed', detail: String((e as Error)?.message ?? e).slice(0, 240) }, 500);
   }
+});
+
+// v3.3.0 — the live wire. One Server-Sent-Events line whispers every new
+// bell event the second it is written, so Chrome's notification rises at
+// the moment the letter lands — not at the next 20-second poll tick, and
+// not after a buried tab's throttled timers finally wake. Timers freeze on
+// a hidden tab; a network stream does not — that is the whole difference.
+// The feed is admin-only (the bell's own audience), degrades to nothing on
+// any hiccup (the 20-second poll remains the safety net), and ends itself
+// after a few minutes so no connection outstays its welcome — EventSource
+// reconnects on its own and the Last-Event-ID picks up where it left off.
+app.get('/stream', requireAdmin, (c) => {
+  const env = c.env;
+  const enc = new TextEncoder();
+  let closed = false;
+  const stream = new ReadableStream({
+    async start(controller) {
+      const push = (s: string) => {
+        if (!closed) controller.enqueue(enc.encode(s));
+      };
+      // reconnect resume: the client tells the newest event it already saw.
+      // A fresh connect wants only what happens from now on (a two-second
+      // grace covers events written during the handshake itself — anything
+      // older is the backlog the first poll already declared as history).
+      let since = now() - 2_000;
+      const resume = c.req.header('Last-Event-ID') ?? '';
+      if (resume) {
+        try {
+          const row = await env.DB.prepare('SELECT created_at FROM events WHERE id = ?').bind(resume).first<{ created_at: number }>();
+          if (row?.created_at) since = row.created_at;
+        } catch { /* unknown id — the fresh-connect window stands */ }
+      }
+      const deadline = Date.now() + 4 * 60_000;
+      try {
+        while (Date.now() < deadline && !closed) {
+          const { results } = await env.DB.prepare(
+            'SELECT id, kind, data, created_at, seen FROM events WHERE created_at > ? ORDER BY created_at ASC LIMIT 10'
+          ).bind(since).all<{ id: string; kind: string; data: string; created_at: number; seen: number }>();
+          for (const r of results ?? []) {
+            since = Math.max(since, r.created_at);
+            push(`id: ${r.id}\n`);
+            push(`data: ${JSON.stringify({ id: r.id, kind: r.kind, data: r.data, at: r.created_at, seen: r.seen })}\n\n`);
+          }
+          push(': ping\n\n');
+          await new Promise((r2) => setTimeout(r2, 3000));
+        }
+      } catch { /* the client walked away — close quietly */ }
+      closed = true;
+      try { controller.close(); } catch { /* already gone */ }
+    },
+    cancel() { closed = true; },
+  });
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    },
+  });
 });
 
 export default app;

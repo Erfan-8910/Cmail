@@ -59,11 +59,13 @@ export async function ensureServiceWorker() {
   return registering;
 }
 
-// called once at boot — registers the worker if the user already opted in,
-// so a fresh page load can show notifications without any extra tap
+// called once at boot — v3.3.0 registers the worker UNCONDITIONALLY, not
+// only for users who already opted in: a pipe that is built the moment the
+// user flips the switch is a pipe that works on the very first event (and a
+// stale worker script updates itself well before it is ever needed).
 export function initNotifications() {
   if (!notifySupported()) return;
-  if (localStorage.getItem(LS_KEY) === '1') ensureServiceWorker();
+  ensureServiceWorker();
   // the click on a notification lands here (the worker forwards it)
   navigator.serviceWorker?.addEventListener?.('message', (e) => {
     const d = e.data ?? {};
@@ -138,9 +140,19 @@ export async function sendTestNotification() {
 
 // a letter landed (the keepalive's hook). The decision lives here: wish +
 // grant + the quiet switch — the poll loop never learns about any of it.
+// v3.3.0 — the freshness gate lives in the poll (the island keeps its own
+// manners); THIS door only asks one question: has THIS letter already
+// spoken? A letter that arrives while the tab was throttled to one timer
+// per hour still speaks on the poll that finally sees it — late news is
+// news; a letter that never rings at all is the bug the owner named.
+const LS_SEEN = 'cmail_notified_mail';
 export async function showMailNotification(mail, unreadCount = 0) {
   try {
     if (!mail?.id) return;
+    try {
+      if (sessionStorage.getItem(LS_SEEN) === mail.id) return; // this letter already spoke
+      sessionStorage.setItem(LS_SEEN, mail.id);
+    } catch { /* a shy storage — the letter still speaks */ }
     const inView = !document.hidden && String(location.hash || '').startsWith('#/mail');
     const who = mail.from_name || mail.from_addr || t('islandNewT');
     const n = Number(unreadCount) || 0;

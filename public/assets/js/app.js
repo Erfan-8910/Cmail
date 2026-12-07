@@ -678,7 +678,8 @@ export function setAccent(accent) {
 // real system notification. The first new letter of a session also counts
 // now: `unread grew` no longer demands a previous nonzero badge.
 let lastPollAt = 0;
-let keepaliveT = setInterval(async () => {
+let firstPoll = true; // v3.3.0 — the first answer is the baseline, not news
+async function pollOnce() {
   if (!state.user || pillbar.hidden) return;
   const nowMs = Date.now();
   if (document.hidden && nowMs - lastPollAt < 45_000) return;
@@ -716,6 +717,14 @@ let keepaliveT = setInterval(async () => {
       }
     }
     const last = r.last_email ?? null;
+    if (firstPoll) {
+      // v3.3.0 — the first answer calibrates: whatever unread stood before
+      // boot is history. Without this, a boot that answered for ALL boxes
+      // and a poll scoped to the OPEN one could invent a growth that never
+      // happened and ring Chrome for an old letter.
+      firstPoll = false;
+      if (last) { try { sessionStorage.setItem('cmail_seen_mail', last.id); } catch { /* */ } }
+    }
     if (r.unread !== state.unread) {
       const grew = r.unread > state.unread; // 0 → 1 counts: the first letter too
       state.unread = r.unread;
@@ -726,11 +735,11 @@ let keepaliveT = setInterval(async () => {
         if (fresh) { sessionStorage.setItem('cmail_seen_mail', last.id); island.arrived(last); }
         else toast(t('newMailToast'), 'ok', 3200);
         // v3.2.8 — and Chrome says it too: one system notification with
-        // the sender and the subject, whose click opens THAT letter. The
-        // module decides (opt-in + permission + visibility) — the poll loop
-        // never learns about any of it. v3.2.9 — it fires for ANY growth,
-        // including the very first letter (unread 0 → 1), and the hidden
-        // tab is now a listener instead of a stone.
+        // the sender and the subject, whose click opens THAT letter.
+        // v3.3.0 — the notification no longer depends on the 120-second
+        // freshness window: a letter the throttled-out tab only sees an
+        // hour later still rings (the module itself dedupes by letter id).
+        // The live /api/admin/stream carries it even sooner, timers or not.
         showMailNotification(last, r.unread);
       }
     } else if (last && !sessionStorage.getItem('cmail_seen_mail')) {
@@ -738,7 +747,14 @@ let keepaliveT = setInterval(async () => {
       sessionStorage.setItem('cmail_seen_mail', last.id);
     }
   } catch { /* silent */ }
-}, 20_000);
+}
+let keepaliveT = setInterval(pollOnce, 20_000);
+// v3.3.0 — the catch-up: a tab Chrome just woke (the user came back, the
+// window regained focus) asks for its mail THIS SECOND, not on the next
+// timer tick. Throttled timers are why buried-tab letters used to ring
+// minutes late — or never.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollOnce(); });
+window.addEventListener('focus', () => pollOnce());
 
 export function updateUnreadBadge() {
   const show = state.unread > 0;

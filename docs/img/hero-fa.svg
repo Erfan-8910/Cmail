@@ -84,6 +84,6 @@
     <circle cx="1112" cy="324" r="4.5" fill="#9be3b4">
       <animate attributeName="opacity" values="1;0.35;1" dur="2.6s" repeatCount="indefinite"/>
     </circle>
-    <text x="1096" y="329" font-family="Vazirmatn, Tahoma, sans-serif" font-size="14.5" font-weight="600" fill="#cfe0d4" text-anchor="start" direction="rtl">نسخهٔ ۳.۲.۹ — پلیر داینامیک آیلند · تعلیق زنده · دسترسی ریز هر صندوق</text>
+    <text x="1096" y="329" font-family="Vazirmatn, Tahoma, sans-serif" font-size="14.5" font-weight="600" fill="#cfe0d4" text-anchor="start" direction="rtl">نسخهٔ ۳.۳.۰ — آیلند به اندازهٔ خودش · نشانگر همه‌جا · اعلانِ همان ثانیه</text>
   </g>
 </svg>

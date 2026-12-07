@@ -21,12 +21,13 @@ import { notifyEnabled, notifyEvent } from './notify.js';
 const KIND_ICON = { mail_in: 'mail', temp_expired: 'clock', retention: 'trash', storage: 'database' };
 
 let pollT = null;        // the 20 s heartbeat
+let es = null;           // v3.3.0 — the live wire (EventSource)
 let data = null;         // the last /api/admin/bell payload
 let panelEl = null;      // the open panel
 let offDoc = null;       // the outside-click closer
 let fetching = false;    // one request at a time
 let toldIds = null;      // the ids Chrome already said out loud (null = boot baseline)
-let lastTold = 0;        // the newest event id Chrome said, order-safe
+let lastTold = 0;        // the newest event time Chrome said, order-safe
 
 function isAdmin() { return !!state.user && state.user.role === 'admin'; }
 
@@ -51,6 +52,7 @@ export function bellButton() {
 
 export function stopBell() {
   if (pollT) { clearInterval(pollT); pollT = null; }
+  if (es) { try { es.close(); } catch { /* */ } es = null; }
   closePanel();
   data = null;
 }
@@ -58,7 +60,53 @@ export function stopBell() {
 function startPolling() {
   if (pollT) return;
   pollT = setInterval(refreshBell, 20_000);
+  startStream(); // v3.3.0 — the second-by-second wire alongside the poll
   refreshBell();
+}
+
+// ---------- v3.3.0 — the live wire ----------
+// One Server-Sent-Events line carries every new bell event the moment the
+// worker writes it. Timers on a buried tab are throttled to one tick a
+// minute — or one an hour — and that latency was the quiet killer of «the
+// notification must rise the instant it happens». A network push is not a
+// timer: it fires with the tab buried exactly as it does in front. The
+// 20-second poll stays as the safety net for a stream that cannot live
+// (an old proxy, a refused upgrade); the two paths share one dedupe table,
+// so no moment is ever said twice.
+function startStream() {
+  if (es || typeof window === 'undefined' || !window.EventSource) return;
+  try {
+    es = new EventSource('/api/admin/stream');
+  } catch { es = null; return; }
+  es.onmessage = (m) => {
+    try { ingestEvent(JSON.parse(m.data ?? '{}')); } catch { /* a broken line is not news */ }
+  };
+  es.onerror = () => { /* EventSource reconnects itself; the poll covers the gap */ };
+}
+
+// one event walked in through the wire (or the poll — the same door)
+function ingestEvent(ev) {
+  if (!ev?.id) return;
+  if (toldIds === null) {
+    // the stream opened before the first poll: everything it says here is
+    // backlog, the same baseline rule the poll follows
+    toldIds = new Set([ev.id]);
+    lastTold = Math.max(lastTold, ev.at ?? 0);
+    return;
+  }
+  if (toldIds.has(ev.id) || (ev.at ?? 0) < lastTold) return;
+  toldIds.add(ev.id);
+  if (toldIds.size > 300) toldIds = new Set([...toldIds].slice(-150));
+  lastTold = Math.max(lastTold, ev.at ?? 0);
+  // the feed grows one row (newest first), the badge climbs, the panel paints
+  if (data) {
+    data.events = [ev, ...(data.events ?? [])].slice(0, 30);
+    if (!ev.seen) data.unseen = (data.unseen ?? 0) + 1;
+    paintAll();
+  }
+  const d = describeEvent(ev);
+  if (!d.jump) return;
+  notifyEvent({ title: d.title, body: d.sub, url: d.jump, tag: `cmail-bell-${ev.id}`, inView: !document.hidden });
 }
 
 async function refreshBell() {
@@ -80,18 +128,23 @@ async function refreshBell() {
 // The first fetch after boot is the baseline (a backlog is history, not
 // news); after that every fresh moment speaks, at most four at once so a
 // busy minute never becomes a wall of bubbles.
+// v3.3.0 — the field is `at` (the payload's own name; the old code read
+// `created_at`, a key the payload never carried, so the order guard
+// compared against NaN and never guarded). The dedupe table also wears a
+// ceiling now, so a session that lives for weeks cannot hoard ids forever.
 function tellChrome() {
   if (!notifyEnabled() || !data?.events?.length) return;
   const events = data.events;
   if (toldIds === null) {
     toldIds = new Set(events.map((e) => e.id));
-    lastTold = events[0]?.created_at ?? 0;
+    if (toldIds.size > 300) toldIds = new Set(events.slice(0, 150).map((e) => e.id));
+    lastTold = events[0]?.at ?? 0;
     return;
   }
   const inView = !document.hidden;
   let said = 0;
   for (const ev of events) {
-    if (ev.seen || toldIds.has(ev.id) || ev.created_at <= lastTold) continue;
+    if (ev.seen || toldIds.has(ev.id) || (ev.at ?? 0) < lastTold) continue;
     if (said >= 4) break;
     const d = describeEvent(ev);
     toldIds.add(ev.id);
@@ -105,7 +158,7 @@ function tellChrome() {
       inView,
     });
   }
-  if (events[0]?.created_at) lastTold = Math.max(lastTold, events[0].created_at);
+  if (events[0]?.at) lastTold = Math.max(lastTold, events[0].at);
 }
 
 function paint(btn) {

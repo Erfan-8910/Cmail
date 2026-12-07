@@ -393,3 +393,32 @@ export async function scheduledCleanup(env: Env): Promise<void> {
   // v3.2.8 — the bell's log never becomes the disk's own bloat
   await pruneEvents(env);
 }
+
+// v3.3.0 — the run leaves a paper trail: outcome (ok / failed), duration,
+// and a short recent-runs log. The hourly trigger and the admin's manual
+// button both walk through here, so the settings' cron card always names
+// the truth: the last run's success or failure, how long it took, when.
+export async function runCleanupTracked(env: Env): Promise<{ ok: boolean; ms: number }> {
+  const t0 = now();
+  let ok = true;
+  try {
+    await scheduledCleanup(env);
+  } catch {
+    ok = false; // the failure itself is recorded below, never swallowed
+  }
+  const ms = Math.max(0, now() - t0);
+  try {
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('cron_last_ok', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(ok ? '1' : '0').run();
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('cron_last_ms', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(String(ms)).run();
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'cron_log'").first<{ value: string }>();
+    let log: { t: number; ok: number; ms: number }[] = [];
+    try { const parsed = JSON.parse(row?.value ?? '[]'); if (Array.isArray(parsed)) log = parsed; } catch { /* a broken line starts a fresh log */ }
+    log.unshift({ t: t0, ok: ok ? 1 : 0, ms });
+    log = log.slice(0, 10);
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('cron_log', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(JSON.stringify(log)).run();
+  } catch { /* bookkeeping must never fail the run itself */ }
+  return { ok, ms };
+}

@@ -1,17 +1,21 @@
-// Cmail — the cursor wardrobe (v3.2.9 — it truly moves now).
+// Cmail — the cursor wardrobe (v3.3.0 — it applies everywhere, really).
 // The pointer stops being an accident of the OS and becomes part of the
 // room's look — and it LIVES: the chosen design breathes at rest, gains a
 // halo over everything one can press, fires a quick burst ring while the
 // button is down, and rides an orbiting spark while a request is in
-// flight. The old build drew the faces as PNG cursors and asked the OS to
-// play them — Chrome only ever shows an image cursor's first frame, so
-// «animated» never happened. This build draws the pointer itself: one
-// small follower element rides the pointer (a rAF-coalesced transform,
-// nothing else), the native arrow is put away, and every state is a CSS
-// animation that every engine can play.
+// flight. The first build drew the faces as PNG cursors and asked the OS
+// to play them — Chrome only ever shows an image cursor's first frame. The
+// second build drew the pointer itself but gated everything behind
+// `(pointer: fine)` — a probe that lies on touch-first devices (Android
+// with a mouse, touch laptops report coarse too), so the wardrobe silently
+// did nothing for exactly the people who picked it. This build applies the
+// design on every device: the follower element rides the pointer (a
+// rAF-coalesced transform, nothing else), the native arrow is put away,
+// and every state is a CSS animation that every engine can play. A touch
+// screen gets the polite half: taps fire the burst ring at the touch
+// point, the dot never sticks to a scrolling finger.
 //
 // Manners it never forgets:
-//  · fine pointers only — a touch screen never sees any of this;
 //  · text fields keep the native I-beam (the follower steps aside), so
 //    selection stays exactly as usable as before;
 //  · `prefers-reduced-motion` calms every animation down;
@@ -64,13 +68,6 @@ const HAND_SEL = 'a,button,[role="button"],[role="slider"],[role="tab"],select,s
 // everything one types into — the native I-beam comes back here
 const TEXT_SEL = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="submit"]),textarea,[contenteditable="true"]';
 
-// the pointer must only be replaced where a pointer exists at all — a
-// touchscreen never sees any of this
-const finePointer = () =>
-  typeof window === 'undefined' || !window.matchMedia
-    ? true
-    : window.matchMedia('(pointer: fine)').matches;
-
 export function currentCursor() { return localStorage.getItem(LS_KEY) || 'default'; }
 export const HAS_DESIGN = (id) => id !== 'default' && !!DESIGNS[id];
 
@@ -120,14 +117,17 @@ function hideFx() {
 }
 
 // apply(id) — dresses the pointer in the chosen design. 'default' sends
-// the follower away and hands the arrow back to the OS.
+// the follower away and hands the arrow back to the OS. v3.3.0 — no media
+// query stands in the way anymore: the old `(pointer: fine)` gate turned
+// the whole wardrobe off on touch-first devices (Android + mouse, touch
+// laptops), which is exactly where people reported «it never applies».
 export function applyCursor(id) {
   if (typeof document === 'undefined') return;
   const html = document.documentElement;
   if (!DESIGNS[id]) id = 'default';
   html.classList.remove('cur-fx-on');
   localStorage.setItem(LS_KEY, id);
-  if (id === 'default' || !finePointer()) {
+  if (id === 'default') {
     hideFx();
     if (fx) { fx.remove(); fx = null; }
     fxId = 'default';
@@ -153,6 +153,9 @@ export function installCursorStates() {
 
   window.addEventListener('pointermove', (e) => {
     if (!fx) return;
+    // v3.3.0 — a finger drags the page, it does not park a cursor: touch
+    // moves never glue the follower on, a mouse or a pen always does
+    if (e.pointerType === 'touch') return;
     px = e.clientX; py = e.clientY;
     if (!rafMove) {
       rafMove = requestAnimationFrame(() => {
@@ -166,6 +169,18 @@ export function installCursorStates() {
   window.addEventListener('pointerdown', (e) => {
     if (!fx?.isConnected) return;
     px = e.clientX; py = e.clientY; place();
+    if (e.pointerType === 'touch') {
+      // a touch tap gets the burst ring exactly where the finger landed —
+      // the animation the wardrobe promised, without a stuck dot
+      const burst = fx.querySelector('.cur-fx__burst');
+      if (burst?.animate) {
+        burst.animate(
+          [{ transform: 'scale(.35)', opacity: .75 }, { transform: 'scale(1.3)', opacity: 0 }],
+          { duration: 380, easing: 'cubic-bezier(.2,.8,.3,1)' }
+        );
+      }
+      return;
+    }
     fx.classList.add('is-press');
     const burst = fx.querySelector('.cur-fx__burst');
     if (burst?.animate) {
@@ -198,13 +213,6 @@ export function installCursorStates() {
   document.addEventListener('pointerleave', hideFx, true);
   document.documentElement.addEventListener('mouseleave', hideFx);
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideFx(); });
-
-  // a face chosen on a device that then switches input modes re-applies
-  try {
-    window.matchMedia('(pointer: fine)').addEventListener?.('change', () => {
-      applyCursor(currentCursor());
-    });
-  } catch { /* older engines keep the boot-time choice */ }
 }
 
 // the picker's tile — the same design, alive in the tile too: a tiny SVG

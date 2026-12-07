@@ -8,7 +8,7 @@ import type { Env, AppEnv, SessionUser } from './util';
 import { attachUser, clientIp, rateLimit } from './auth';
 import { dbErrorCode, appVersion } from './util';
 import { updateCheck } from './update';
-import { handleEmail, scheduledCleanup } from './emailin';
+import { handleEmail, runCleanupTracked } from './emailin';
 import { ASSET_FILES } from './generated/assets';
 import { diagnosticResponse } from './diag';
 import setupRoutes from './routes/setup';
@@ -273,12 +273,11 @@ export default {
     }
   },
 
-  // hourly: expire temp inboxes, retention, session hygiene
+  // hourly: expire temp inboxes, retention, session hygiene. v3.3.0 — the
+  // run is tracked: its outcome and duration land in the settings rows the
+  // settings' cron card reads, so a failing sweep is a NAMED failure.
   async scheduled(_event: ScheduledController, env: Env, _ctx: ExecutionContext) {
-    try {
-      await scheduledCleanup(env);
-    } catch (e) {
-      console.error('scheduled cleanup failed:', e);
-    }
+    const r = await runCleanupTracked(env);
+    if (!r.ok) console.error('scheduled cleanup failed:', new Error('runCleanupTracked reported failure'));
   },
 };

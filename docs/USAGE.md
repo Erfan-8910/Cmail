@@ -74,9 +74,9 @@ The inbox search understands Gmail-style operators, freely combinable, and escap
 
 Plain words still search subject, sender, recipient and preview at once. The search box's tooltip carries the same list.
 
-## The music player — a window that descends from the top
+## The music player — the Dynamic Island
 
-A song or voice note keeps playing while you browse: the player lives outside the router and only retires on sign-out, the privacy wipe or an account switch. The bar **drops from the top edge** under the pill bar; tap its body and the **full player window unfolds** — a vinyl disc that spins with the sound, the letter's audios as a visible queue, a comet-knob seek that previews under the finger and commits on the release (no stutter), the buffered trail, and volume · speed · download inside. <kbd>Space</kbd> toggles, <kbd>←</kbd>/<kbd>→</kbd> scrub, <kbd>Esc</kbd> folds first. The lock screen answers too (Media Session): play/pause, previous/next, seek — with the song's real title and sender.
+A song or voice note keeps playing while you browse: the player lives outside the router and only retires on sign-out, the privacy wipe or an account switch. It hangs under the pill bar as **one compact pill** (the iPhone Dynamic Island's manners — it bothers nothing and its collapsed size is truly collapsed), breathes its equalizer with the sound, and **morphs with one spring into the full player** on tap: the letter's audios as a visible queue, a comet-knob seek that previews under the finger and commits on the release (no stutter), volume · speed · an honest download button inside — and the letter's own papers (subject, sender, landing time) on one quiet strip. <kbd>Esc</kbd> folds first, a second press closes. The lock screen answers too (Media Session): play/pause, previous/next, seek — with the song's real title and sender.
 
 ## Videos, pictures — dedicated players
 
@@ -127,8 +127,12 @@ Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxe
 
 - **D1 connection** — binding, connectivity, live latency.
 - **Tables & schema** — every expected table with its row count and its column state. Missing table? **Build** right there. Old columns? **Repair** right there. Unknown strays? **Drop**, with confirmation. One **Repair everything** button covers the whole schema.
-- **Automatic cleanup (cron)** — the last run time. If the cron has gone quiet for over a day, the panel says so and tells you exactly which trigger to add.
+- **Cron & automatic cleanup** — the whole story of the hourly sweep in one card: the **status chip** (Success / Failed), the **last run** and its duration, the **run schedule** with a live next-run estimate, the **recent-runs log**, and a **Run now** button that executes the very same sweep by hand. A failing run is a named failure, not a silent one.
 - **Mail flow** — last mail received, totals, ready domains, unfinished domains, and the *not receiving mail?* checklist.
+
+### Notifications that actually arrive
+
+When the bell's toggle is on (Settings → Notifications), every system moment — a fresh letter, an expired temp inbox, a retention sweep, a storage warning — walks into Chrome's own notifications **the second it happens**: the bell holds a live Server-Sent-Events line (`/api/admin/stream`) that pushes each event the moment the worker writes it, so a buried tab hears the bell as instantly as the focused one. One tap on the notification opens that very page. The service worker registers itself at boot; the 20-second poll stays as the safety net.
 
 ### Banners above the app
 
@@ -139,7 +143,7 @@ When something serious breaks, a banner appears **above the content** — plain 
 | D1 connection is down | no binding or the database is unreachable | check the binding, then Setup |
 | `{n}` tables are missing | schema incomplete — sign-in and delivery stay broken | **Build tables** button on the banner |
 | Database schema is outdated | old columns missing — **incoming mail bounces** | **Repair** button on the banner |
-| Cleanup has gone quiet | cron hasn't run in ages | add the Cron Trigger in the dashboard |
+| Cleanup has gone quiet | cron hasn't run in ages | **Run now** on the banner or the cron card, then add the Cron Trigger in the dashboard |
 | No mail has arrived yet | domain + inbox ready, zero mail ever | walk the Email Routing checklist |
 | `{n}` domains left half-registered | drafts still locked | continue from Domains |
 

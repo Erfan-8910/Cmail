@@ -323,29 +323,53 @@ export async function healthPane() {
     }
     grid.append(tablesCard);
 
-    // ----- background card -----
+    // ----- v3.3.0 — the cron card: the run's whole story in one place -----
+    // the admin asked for it in plain words: the status (success/failure),
+    // the hours it runs, and a hand-run button. The tracked outcome (ok,
+    // duration, the recent-runs log) comes straight from the worker.
     const cr = health.cron ?? {};
-    // v3.2.9 — the deep report answers too: a dead or stale cron can be run
-    // by hand from the very card that names it
-    const runBtn = h('button', { class: 'btn btn--sm mt-1', onclick: async (e) => {
+    const nextInMs = cr.last_run ? cr.last_run + 3600_000 - Date.now() : null;
+    const statusChip = cr.ok === true
+      ? h('span', { class: 'chip is-on' }, icon('check'), t('cronOk'))
+      : cr.ok === false
+        ? h('span', { class: 'chip chip--danger' }, icon('x'), t('cronFail'))
+        : h('span', { class: 'chip' }, t('healthCronNever'));
+    const runRow = (e2) => h('div', { class: 'health__cronrow' },
+      h('span', { class: 'mono' }, timeAgo(e2.t, t)),
+      h('span', { class: `chip ${e2.ok ? 'is-on' : 'chip--danger'}` }, e2.ok ? t('cronOk') : t('cronFail')),
+      h('span', { class: 'mono small muted' }, `${e2.ms ?? 0} ms`));
+    const runBtn = h('button', { class: 'btn btn--sm btn--primary mt-1', onclick: async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
       try {
-        await api.post('/api/admin/maintenance/run');
-        toast(t('alertRanNow'), 'ok');
+        const r = await api.post('/api/admin/maintenance/run');
+        toast(r?.ok ? t('cronRanOk') : t('cronRanFail'), r?.ok ? 'ok' : 'err', 2600);
         invalidateHealth();
         await renderInto(document.getElementById('sysalert'), true);
-      } catch (err) { toast(errText(err), 'err'); btn.disabled = false; }
-    } }, icon('refresh'), t('alertRunNow'));
-    grid.append(h('div', { class: 'glass card' },
-      h('h3', { style: { margin: '0 0 10px', fontSize: '15px' } }, icon('clock'), ' ', t('healthCardBg')),
+        await paint(pane, true);
+      } catch (err) { toast(errText(err), 'err', 3200); btn.disabled = false; }
+    } }, icon('zap'), t('alertRunNow'));
+    const cronCard = h('div', { class: 'glass card' },
+      h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' } },
+        h('h3', { style: { margin: 0, fontSize: '15px' } }, icon('clock'), ' ', t('cronCardTitle')),
+        statusChip),
       kv(t('healthCronLast'),
         cr.last_run
-          ? h('span', {}, timeAgo(cr.last_run, t), cr.dead ? h('span', { class: 'chip chip--warn', style: { marginInlineStart: '8px' } }, t('healthCronDead')) : '')
+          ? h('span', { class: 'row', style: { gap: '6px' } }, timeAgo(cr.last_run, t), cr.dead ? h('span', { class: 'chip chip--warn' }, t('healthCronDead')) : '')
           : chip(t('healthCronNever'), false)),
+      kv(t('cronLastMs'), h('span', { class: 'mono' }, cr.last_ms != null ? `${cr.last_ms} ms` : '—')),
+      kv(t('cronEveryHour'), h('span', { class: 'mono' },
+        nextInMs == null ? '—' : nextInMs <= 0 ? t('cronNextSoon') : `≈ ${Math.max(1, Math.round(nextInMs / 60_000))} ${t('minShort')}`)),
+      cr.log?.length
+        ? h('details', { class: 'health__checklist' },
+            h('summary', {}, icon('refresh'), t('cronRecent')),
+            h('div', { class: 'health__cronlog' }, cr.log.slice(0, 5).map(runRow)))
+        : '',
       cr.dead ? h('p', { class: 'small muted', style: { margin: '8px 0 0' } }, t('healthCronDeadHint')) : '',
+      h('p', { class: 'small muted', style: { margin: '8px 0 0' } }, t('cronManualD')),
       runBtn,
-    ));
+    );
+    grid.append(cronCard);
 
     // ----- mail flow card -----
     const mf = health.mail ?? {};

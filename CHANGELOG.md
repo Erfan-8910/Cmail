@@ -1,8 +1,66 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-328) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-330) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.3.0 — 2026-12-08
+
+**The island keeps its size, the cursor answers everywhere, and the moment
+arrives the second it happens.** The corrections release, built from the
+field reports: the collapsed island stopped pretending (it really collapses
+now), the cursor wardrobe lost its silent gate (it applies on every device),
+notifications ride a live wire (they arrive the second the event is written),
+and the settings gained a real cron card with the run's status, hours and a
+hand-run button.
+
+### The island's collapse, fixed at the root
+- the bug: `.island__full` declared `grid-template-rows: 0fr` but carried
+  seven direct children — only the first row shrank, the rest grew to natural
+  height, so the «collapsed» player kept painting a 320×376 blob over the page
+- the fix: one `.island__clip` row wraps the whole expanded face; the morph
+  animation is untouched, collapse really collapses (measured 320×54)
+- the open face gains `max-height` + `overflow-y: auto` — even a long queue
+  can never push past the viewport on small screens
+
+### The cursor wardrobe, applied everywhere
+- the whole wardrobe stood behind `matchMedia('(pointer: fine)')` — a probe
+  that lies on touch-first devices (Android + mouse, touch laptops): the tile
+  was picked, the choice saved, and nothing ever appeared
+- the gate is removed: the design applies on every device, the follower rides
+  mouse and pen, and a touch tap fires the burst ring at the touch point
+  without sticking a dot to a scrolling finger
+
+### Notifications: the live wire
+- new `GET /api/admin/stream` — a Server-Sent-Events line that pushes every
+  new bell event the moment the worker writes it; a buried tab's throttled
+  timers are no longer the delivery path (network pushes are not timers)
+- EventSource reconnects itself; `Last-Event-ID` resumes exactly where it
+  left off; the 20-second poll stays as the safety net and both paths share
+  one dedupe table so no moment is ever said twice
+- the mail notification dropped the 120-second freshness gate — it dedupes by
+  letter id now, so a letter seen late still rings (late news is news)
+- the bell's Chrome path compared `ev.created_at`, a field the payload never
+  sent (`at` is the real name) — the order guard compared against NaN and
+  never guarded; fixed
+- the service worker registers at boot (not only after opting in); a tab that
+  just woke polls this second (visibility + focus catch-up)
+
+### The cron card — status, hours, the hand-run
+- `runCleanupTracked(env)` wraps the hourly sweep for both the scheduled
+  trigger and `/api/admin/maintenance/run`: the outcome, the duration and the
+  last 10 runs land in settings rows (`cron_last_ok`, `cron_last_ms`,
+  `cron_log`)
+- the health pane's cron card reads them: the status chip (Success / Failed),
+  the last run and its duration, the run schedule with a live next-run
+  estimate, the recent-runs log, and the **Run now** button with an honest
+  succeeded/failed toast
+- `/api/admin/bell` and `/api/admin/health` carry the tracked outcome too
+- every word ships in both languages; the Persian card mirrors RTL
+
+### Files
+- package.json / wrangler.jsonc / index.html / badge / hero / README (en, fa)
+  / USAGE (en, fa) / DEPLOY (en, fa) / CHANGELOG — all synced to 3.3.0
 
 ## 3.2.9 — 2026-12-07
 
