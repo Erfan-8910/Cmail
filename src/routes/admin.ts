@@ -6,7 +6,8 @@ import { requireAdmin, tokenFrom, clientIp, rateLimit } from '../auth';
 import { testProvider } from '../emailout';
 import { TABLES, EXPECTED } from '../tables';
 import { SCHEMA } from '../generated/schema';
-import { usage } from '../storage';
+import { usage, report as storageReport } from '../storage';
+import { listEvents, countEventsSince } from '../events';
 
 const app = new Hono<AppEnv>();
 
@@ -448,6 +449,53 @@ app.post('/health/repair', requireAdmin, async (c) => {
     }
   }
   return c.json({ ok: true, applied: applied.length, skipped: skipped.length });
+});
+
+// v3.2.8 — the bell: one endpoint answers everything the little glass bell
+// at the top needs — the event log (newest first), how many of those the
+// admin has not seen yet, and the two LIVE gauges worth ringing about
+// (the disk's percentage, the cron's heartbeat age). Admin only; a guest
+// asking for it gets the same 403 every other admin surface gives.
+app.get('/bell', requireAdmin, async (c) => {
+  const env = c.env;
+  const flags = await getSettings(env, ['bell_seen_at', 'last_cron_run', 'last_mail_at']);
+  const seenAt = parseInt(flags.bell_seen_at ?? '0', 10) || 0;
+  const [events, unseen, st] = await Promise.all([
+    listEvents(env, 0, 30),
+    countEventsSince(env, seenAt),
+    storageReport(env).catch(() => null),
+  ]);
+  const nowMs = now();
+  const cronAt = parseInt(flags.last_cron_run ?? '0', 10) || 0;
+  const mailAt = parseInt(flags.last_mail_at ?? '0', 10) || 0;
+  return c.json({
+    ok: true,
+    now: nowMs,
+    unseen,
+    events: events.map((e) => {
+      let data: Record<string, unknown> = {};
+      try { data = JSON.parse(e.data); } catch { /* a broken line stays nameless */ }
+      return { id: e.id, kind: e.kind, data, at: e.created_at };
+    }),
+    storage: st ? {
+      pct: st.pct,
+      low: st.low,
+      full: st.full,
+      used_mb: Math.round((st.used_bytes / 1048576) * 10) / 10,
+      quota_mb: st.cfg.quota_mb,
+      last_cleanup: st.last_cleanup,
+    } : null,
+    cron: { last_run: cronAt, age_h: cronAt ? Math.round(((nowMs - cronAt) / 3600_000) * 10) / 10 : null },
+    mail: { last_at: mailAt, age_h: mailAt ? Math.round(((nowMs - mailAt) / 3600_000) * 10) / 10 : null },
+  });
+});
+
+// the bell goes quiet: everything before NOW counts as seen. The unseen
+// counter is time-based on purpose — no per-row flags to chase, one number
+// in the settings table carries the whole state.
+app.post('/bell/seen', requireAdmin, async (c) => {
+  await setSetting(c.env, 'bell_seen_at', String(now()));
+  return c.json({ ok: true, unseen: 0 });
 });
 
 export default app;

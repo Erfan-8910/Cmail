@@ -51,6 +51,8 @@ export const SCHEMA: SchemaStatement[] = [
   { name: "stmt_45", optional: false, sql: "ALTER TABLE attachments ADD COLUMN chunks INTEGER NOT NULL DEFAULT 0" },
   { name: "stmt_46", optional: false, sql: "ALTER TABLE attachments ADD COLUMN content_id TEXT" },
   { name: "stmt_47", optional: false, sql: "CREATE TABLE IF NOT EXISTS attachment_chunks (\n  att_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,\n  idx    INTEGER NOT NULL,\n  data   TEXT NOT NULL,\n  PRIMARY KEY (att_id, idx)\n)" },
+  { name: "stmt_48", optional: false, sql: "CREATE TABLE IF NOT EXISTS events (\n  id         TEXT PRIMARY KEY,\n  kind       TEXT NOT NULL,\n  data       TEXT NOT NULL DEFAULT '{}',\n  created_at INTEGER NOT NULL\n)" },
+  { name: "stmt_49", optional: false, sql: "CREATE INDEX IF NOT EXISTS idx_events_time ON events(created_at)" },
   { name: "heal_1", optional: true, sql: "ALTER TABLE addresses ADD COLUMN notes TEXT NOT NULL DEFAULT ''" },
   { name: "heal_2", optional: true, sql: "ALTER TABLE totp_entries ADD COLUMN address_id TEXT REFERENCES addresses(id) ON DELETE SET NULL" },
   { name: "heal_3", optional: true, sql: "ALTER TABLE totp_entries ADD COLUMN icon TEXT" },

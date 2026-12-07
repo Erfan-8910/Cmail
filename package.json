@@ -1,6 +1,6 @@
 {
   "name": "cmail",
-  "version": "3.2.6",
+  "version": "3.2.8",
   "description": "Cmail — Liquid-glass email platform on Cloudflare Workers: temporary & permanent inboxes, notes, 2FA codes vault, multi-domain.",
   "private": true,
   "type": "module",

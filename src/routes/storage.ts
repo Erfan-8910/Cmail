@@ -8,6 +8,7 @@ import type { Env, AppEnv } from '../util';
 import { getSetting, setSetting } from '../util';
 import { requireAdmin } from '../auth';
 import { report, freeSpace, cfg, usage } from '../storage';
+import { logEvent } from '../events';
 
 const app = new Hono<AppEnv>();
 
@@ -72,6 +73,8 @@ app.post('/clean', requireAdmin, async (c) => {
   if (target <= 0) return c.json({ ok: true, freed: 0, deleted: 0, note: 'already_under_target' });
   const r = await freeSpace(env, target, c0.quota_bytes);
   if (r.deleted > 0) {
+    // v3.2.8 — the admin's own sweep rings the bell too, same as the automatic one
+    await logEvent(env, 'storage', { type: 'cleanup', freed: r.freed, deleted: r.deleted });
     const u2 = await usage(env);
     if (u2.used_bytes <= c0.quota_bytes) await setSetting(env, 'storage_full_at', '0');
   }

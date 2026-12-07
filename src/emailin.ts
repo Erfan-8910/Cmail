@@ -6,6 +6,7 @@ import PostalMime from 'postal-mime';
 import type { Env, } from './util';
 import { uid, now, previewOf, randomLocalPart } from './util';
 import { ensureRoom } from './storage';
+import { logEvent, pruneEvents } from './events';
 
 const MAX_HTML = 900_000;      // ~0.9 MB html stored
 const MAX_TEXT = 400_000;
@@ -215,6 +216,17 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env): P
 
   await db.prepare('UPDATE addresses SET last_mail_at = ? WHERE id = ?').bind(now(), addr.id).run();
 
+  // v3.2.8 — the bell's memory: a letter landing is a moment the admin's
+  // bell can ring about. Fire-and-forget — a missing events table never
+  // touches the letter itself (rule zero).
+  await logEvent(env, 'mail_in', {
+    id: emailId,
+    from: fromAddr,
+    name: fromName,
+    subject,
+    addr: to,
+  });
+
   // auto-file: the account's folders may carry sender rules (comma-separated
   // fragments) — the first match quietly files the message. A database
   // without the folders yet must never bounce real mail over it.
@@ -298,15 +310,36 @@ export async function firstAdminId(env: Env): Promise<string | null> {
 // hourly cleanup: expired temp addresses + retention
 export async function scheduledCleanup(env: Env): Promise<void> {
   const t = now();
+  // v3.2.8 — the expired temp inboxes are NAMED before they leave: the bell
+  // reports what was swept, not just that something was.
+  let expiredTemp: { id: string; address: string }[] = [];
+  try {
+    const r = await env.DB.prepare(
+      "SELECT id, address FROM addresses WHERE kind='temp' AND expires_at IS NOT NULL AND expires_at < ?"
+    ).bind(t).all<{ id: string; address: string }>();
+    expiredTemp = r.results ?? [];
+  } catch { /* older schema — the sweep below still runs */ }
   // delete emails of expired temp addresses, then addresses themselves
   await env.DB.prepare(
     `DELETE FROM emails WHERE address_id IN (SELECT id FROM addresses WHERE kind='temp' AND expires_at IS NOT NULL AND expires_at < ?)`
   ).bind(t).run();
   await env.DB.prepare(`DELETE FROM addresses WHERE kind='temp' AND expires_at IS NOT NULL AND expires_at < ?`).bind(t).run();
+  if (expiredTemp.length) {
+    await logEvent(env, 'temp_expired', { n: expiredTemp.length, boxes: expiredTemp.slice(0, 8).map((x) => x.address) });
+  }
 
   const days = parseInt((await env.DB.prepare("SELECT value FROM settings WHERE key='retention_days'").first<{ value: string }>())?.value ?? '0', 10);
   if (days > 0) {
+    // v3.2.8 — the sweep is counted BEFORE it runs, so the bell can say
+    // how many letters retention let go this round.
+    let swept = 0;
+    try {
+      const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM emails WHERE received_at < ?')
+        .bind(t - days * 86400_000).first<{ n: number }>();
+      swept = c?.n ?? 0;
+    } catch { /* cosmetic only */ }
     await env.DB.prepare('DELETE FROM emails WHERE received_at < ?').bind(t - days * 86400_000).run();
+    if (swept > 0) await logEvent(env, 'retention', { n: swept, days });
   }
   // stale sessions
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(t).run();
@@ -353,4 +386,6 @@ export async function scheduledCleanup(env: Env): Promise<void> {
     const { ensureRoom } = await import('./storage');
     await ensureRoom(env, 0);
   } catch { /* bookkeeping only — the cron must never fail over it */ }
+  // v3.2.8 — the bell's log never becomes the disk's own bloat
+  await pruneEvents(env);
 }

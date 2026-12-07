@@ -110,6 +110,12 @@ export const icons = {
   back10: I('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><text x="12" y="16" font-size="8.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">10</text>'),
   fwd10: I('<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><text x="12" y="16" font-size="8.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">10</text>'),
   volume2: I('<path d="M11 5 6.5 8.5H3v7h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'),
+  // v3.2.8 — the bell (system notifications), the cursor mark and the
+  // player-loop glyph speak the same stroke language
+  bell: I('<path d="M6 8a6 6 0 0 1 12 0c0 7 2.5 8 2.5 8h-17S6 15 6 8z"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'),
+  bellRing: I('<path d="M6 8a6 6 0 0 1 12 0c0 7 2.5 8 2.5 8h-17S6 15 6 8z"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="M2.5 4.5 4 3"/><path d="m20 3 1.5 1.5"/><path d="M21.5 12.5 23 12"/><path d="M1 12h.01"/>'),
+  mouse: I('<rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6.5v4"/>'),
+  repeat: I('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
 };
 
 // ---------- responsibility badge ----------

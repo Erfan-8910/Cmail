@@ -15,6 +15,9 @@ import { renderAbout } from './views/about.js';
 import { renderHelp } from './views/help.js';
 import { renderInto as renderAlerts, syncAlertChrome } from './health.js';
 import { lockNow, maybeLock, isLocked, forceLockUI } from './lockscreen.js';
+import { initNotifications, showMailNotification } from './notify.js';
+import { bellButton, stopBell } from './bell.js';
+import { applyCursor } from './cursors.js';
 
 const app = document.getElementById('app');
 const pillbar = document.getElementById('pillbar');
@@ -250,6 +253,10 @@ function renderShell(page, authView) {
   // the padlock that really locks the panel — visible for the owner when the
   // second factor is on (default mode) or whenever the password mode is picked
   refreshLockBadge();
+  // v3.2.8 — the admin bell: one glass bell for the system's own news
+  // (letters in, temp sweeps, retention, the disk). The owner's eyes only;
+  // guests and members never see it, and it carries its own poll.
+  if (state.user?.role === 'admin') pbEnd.append(bellButton());
   const userWrap = h('div', { style: { position: 'relative', display: 'inline-flex' } });
   userWrap.append(h('button', { class: 'avatar', id: 'acct-avatar', 'aria-label': t('account'), title: t('account'), onclick: (e) => { e.stopPropagation(); openSwitcher(userWrap); } }, activeAvatarLetter()));
   pbEnd.append(userWrap);
@@ -695,6 +702,11 @@ let keepaliveT = setInterval(async () => {
         const fresh = last.id !== seen && Date.now() - (last.received_at ?? 0) < 120_000;
         if (fresh) { sessionStorage.setItem('cmail_seen_mail', last.id); island.arrived(last); }
         else toast(t('newMailToast'), 'ok', 3200);
+        // v3.2.8 — and Chrome may say it too: one system notification with
+        // the sender and the subject, whose click opens THAT letter. The
+        // module decides (opt-in + permission + visibility) — the poll loop
+        // never learns about any of it.
+        showMailNotification(last, r.unread);
       }
     } else if (last && !sessionStorage.getItem('cmail_seen_mail')) {
       // first poll of the session — the newest mail is old news, mark it seen
@@ -725,6 +737,11 @@ export function updateUnreadBadge() {
   // sections that opened on top of each other
   if (window.__cmailBooted) return;
   window.__cmailBooted = true;
+  // v3.2.8 — the pointer's wardrobe choice lands before anything paints,
+  // so the cursor never flickers from the OS default into the picked face
+  applyCursor(localStorage.getItem('cmail_cursor') ?? 'default');
+  // the notification pipe registers quietly when the user already opted in
+  initNotifications();
   setTheme(localStorage.getItem('cmail_theme') ?? 'dark');
   // older builds shipped other accent names — fold everything into the
   // palettes that carry their color's own name
@@ -751,6 +768,9 @@ export function updateUnreadBadge() {
     // and greet the NEXT login with ≤30 s of the old user's data
     window.dispatchEvent(new CustomEvent('cmail:account-switched'));
     if (keepaliveT) { clearInterval(keepaliveT); keepaliveT = null; }
+    // v3.2.8 — the bell stops ringing for a signed-out tab (its poll and
+    // its open panel retire together)
+    stopBell();
     if (!location.hash.startsWith('#/login')) {
       // a guest whose credential was revoked/expired gets its own honest line
       toast(wasShare ? t('shareEnded') : t('invalidCredentials'), 'err');

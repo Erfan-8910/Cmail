@@ -156,7 +156,51 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|
 | <img src="docs/img/en/mobile.png" width="300" alt="Mobile inbox"> <img src="docs/img/en/mobile-player.png" width="300" alt="Mobile reader with the risen audio player"> |
 
+| **The pointer's wardrobe** — seven cursor designs in Settings → Appearance; one tap and the pointer changes face |
+|---|
+| <img src="docs/img/en/appearance.png" width="620" alt="The cursor wardrobe in Settings → Appearance — seven designs with live previews"> |
+
 </div>
+
+## What's new in 3.2.8 — Chrome speaks, the bell rings, and every player gets new clothes
+
+3.2.8 is the attention release: the panel can now reach you while you are somewhere else — **Chrome announces the letter and one tap on the notification opens that very letter**; the owner gets a **glass bell** that remembers the system's moments; the **pointer joins the wardrobe**; and every player — audio, video, lightbox — got its polish round.
+
+<div align="center">
+
+| **The system bell** — one glass bell at the top, the owner's eyes only: a badge with the unseen count, the live gauges (the disk, the cron's heartbeat, the last mail) and every moment in a human sentence — a letter landed, a temp inbox was swept away, retention let go, the auto-clean freed room; one click walks to the very place it talks about |
+|---|
+| <img src="docs/img/en/bell.png" width="620" alt="The admin bell panel — the live gauges and the event feed, all in glass"> |
+
+| **Notifications, told honestly** — a settings room of its own: the permission chip that says the truth (granted · denied · not asked yet), the enable key, the background-only toggle and a test button that exercises the whole pipe |
+|---|
+| <img src="docs/img/en/notifications.png" width="620" alt="The notifications settings room — the permission state, the enable key, the background-only toggle and the test button"> |
+
+| **The player window, now with its own light** — a live spectrum breathing behind the spinning disc, the loop key beside the speed, a queue whose little bars ride the real sound |
+|---|
+| <img src="docs/img/en/player.png" width="620" alt="The expanded player window — the spinning disc, the live spectrum, the loop key, volume, speed and the queue"> |
+
+| **The lightbox's filmstrip** — every picture of the letter as a thumb on a glass rail, the live one lit; the zoom reads itself honestly |
+|---|
+| <img src="docs/img/en/lightbox.png" width="620" alt="The lightbox with its filmstrip rail, the honest zoom counter and the download"> |
+
+| **The video player, drawn in the house glass** — no more the browser's bare controls: a railed seek with the buffered trail and commit-on-release scrubbing, fa-digit clocks, a big center play, ±10 skippers, speed, volume with mute memory, PiP and true fullscreen — and the keyboard: Space · ←/→ · M · F |
+|---|
+| <img src="docs/img/en/video.png" width="620" alt="The custom video player — the glass control bar, the railed seek with the buffered trail, the center play, PiP and fullscreen"> |
+
+</div>
+
+- 🔔 **Chrome notifications, end to end.** Flip the key in **Settings → Notifications** and the browser asks right there. From then on, a letter that lands **while the panel is not in view** becomes a real system notification — sender + subject — and **one tap opens that very letter**: a service worker at `/sw.js` focuses the living window and hands it the deep link, or opens a fresh one. The room tells the truth in every state — *granted*, *denied* (with the way back through the browser's own settings), *not asked yet*, and *unsupported*: a browser without the API gets a word, never a broken switch. **Background-only** is on by default: when the inbox is on screen, its own island announces and Chrome stays quiet. And a **test notification** exercises the whole pipe in one tap.
+- 🔔 **The system bell.** A little glass bell rides the top bar for the admin: a **badge with the unseen count** and a panel carrying the **live gauges** (the disk's percentage, the cron's heartbeat, the last mail) plus the **event feed** — a letter landed (with a click that opens it), a temp inbox was swept away, retention let letters go, the auto-clean freed room, the disk hit its ceiling. Everything the panel has shown counts as seen in one press; the hourly cron prunes the log so it can never become the disk's own bloat (migration **0016**). Guests never see it — the endpoints refuse them at the door.
+- 🖱️ **The pointer joins the wardrobe.** Settings → Appearance grew a **cursor card**: seven designs — the default, a glass orb, a heart, a star, a paw, a gem, a comet — each with a main face and a "hand" face for the things one can press. The tap applies **the very moment you click**, the choice survives reloads, and the I-beam stays native inside text fields — pretty never costs usability.
+- 🎛️ **The audio window paints its own light.** A **live spectrum** now breathes behind the spinning disc — 48 bars off a WebAudio analyser, tinted with the mood's accent, wired only when real user activation stands behind the sound, because a decoration must never stall the song. The queue's "now" row rides the same data. And two small memories arrived: a **loop key** (off → all → one) beside the speed, and **volume + speed that survive the session**.
+- 🎥 **The video player got its own glass.** The browser's bare controls are gone: the film wears a **glass control bar** — a railed seek with the **buffered trail** and commit-on-release scrubbing, fa-digit clocks, a big center play, **±10-second skippers**, **speed cycling**, **volume with mute memory**, **picture-in-picture**, **true fullscreen** — and the keyboard: <kbd>Space</kbd> · <kbd>←</kbd>/<kbd>→</kbd> · <kbd>M</kbd> · <kbd>F</kbd>. The resume memory stays: the film reopens exactly where the eye left it.
+- 🖼️ **The lightbox grew a filmstrip.** Every picture of the letter sits as a thumb on a glass rail at the bottom — the live one lit, one click jumps straight there — and the zoom counter **reads itself honestly** while you pinch and wheel.
+
+Tested: `tsc` clean, i18n parity **1034/1034**, the security matrix **113/113** on a fresh install (the bell's endpoints refuse guests), the v3.2 suite **22/22**, v3.2.2 **29/29**, v3.2.3 **14/14**, v3.2.5 **47/47**, v3.2.6 **22/22**, and the new v3.2.8 suite **28/28** — the `/sw.js` worker and its headers, the bell's honest gates, the cron's real events (the temp sweep, retention, storage), the seen-marking flow, and the manual cleanup ringing the bell too.
+
+<details>
+<summary><b>3.2.6 — the player becomes a window, and every number learns the truth</b></summary>
 
 ## What's new in 3.2.6 — the player becomes a window, and every number learns the truth
 
@@ -180,6 +224,8 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 - 📱 **The phone pass.** The inbox, the reader, the composer, the settings room, the attachment studio and the player were all re-walked at 320–400 px: tighter rows, bigger touch targets, the attachment grid and the video card fitting small screens, the expanded player window sizing itself to the phone.
 
 Tested: `tsc` clean, i18n parity **985/985**, the security matrix **111/111** on a fresh install, the v3.2 feature E2E **22/22**, the v3.2.2 suite **29/29**, the v3.2.3 suite **14/14**, the v3.2.5 suite **47/47**, and the new v3.2.6 suite **22/22** — the address-scoped unread counter (owner, foreign-scope fallback, share guest), the honest download headers (RFC 5987 Persian names, active-type neutralization, byte-exact ranges, the 401 that is never a file).
+
+</details>
 
 <details>
 <summary><b>3.2.5 — the inbox grows up, the music travels, and every word tells the truth</b></summary>
@@ -533,9 +579,9 @@ Verified end-to-end, 21/21 checks: the second install came up with its own empty
 
 ## Downloads — no clone needed
 
-- **Prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.6/worker.js)** — the entire application in one file (~2.0 MB, ~470 KB gzipped). This is all the graphical install needs.
-- **Full package v3.2.6:** [`CMail-v3.2.6.zip`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.6/CMail-v3.2.6.zip) — sources, [`schema.sql`](schema.sql), [`migrations/`](migrations) and scripts.
-- The zip mirrors the v3.2.6 tag — the top-anchored player window with the spinning disc and the queue, the commit-on-release seek with the RTL-correct rail, the honest download pipeline, the professional video player with real frame thumbnails, the gesturing lightbox, the address-scoped unread badge, the end-of-row send key, the paging inbox with server-truth counters, undo deletes, search operators with escaping, Cc/Bcc + signatures + templates, deterministic domain diagnostics, the settings section rail, ranged attachment reads, migration 0015's poll indexes, Gmail-scale attachments (20 files × 20 MB) with refused files named honestly, cid images rendering in the letter and on paper, the animated storage fuel gauge, the hardened lock screen, the full domain dossier with live DNS troubleshooting, the TOTP replay wall and the whole 3.1.x security legacy are inside; the Deploy button and a fresh clone always carry the newest of everything.
+- **Prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.8/worker.js)** — the entire application in one file (~2.0 MB, ~470 KB gzipped). This is all the graphical install needs.
+- **Full package v3.2.8:** [`CMail-v3.2.8.zip`](https://github.com/Erfan-8910/Cmail/releases/download/v3.2.8/CMail-v3.2.8.zip) — sources, [`schema.sql`](schema.sql), [`migrations/`](migrations) and scripts.
+- The zip mirrors the v3.2.8 tag — Chrome notifications with click-through to the letter, the admin bell with the event log and migration 0016, the cursor wardrobe, the live spectrum in the player window, the custom glass video player, the lightbox filmstrip, the top-anchored player window with the spinning disc and the queue, the commit-on-release seek with the RTL-correct rail, the honest download pipeline, the professional video player with real frame thumbnails, the gesturing lightbox, the address-scoped unread badge, the end-of-row send key, the paging inbox with server-truth counters, undo deletes, search operators with escaping, Cc/Bcc + signatures + templates, deterministic domain diagnostics, the settings section rail, ranged attachment reads, migration 0015's poll indexes, Gmail-scale attachments (20 files × 20 MB) with refused files named honestly, cid images rendering in the letter and on paper, the animated storage fuel gauge, the hardened lock screen, the full domain dossier with live DNS troubleshooting, the TOTP replay wall and the whole 3.1.x security legacy are inside; the Deploy button and a fresh clone always carry the newest of everything.
 - All versions: [Releases](https://github.com/Erfan-8910/Cmail/releases)
 - Just here for the database shape? It is one file: [`schema.sql`](schema.sql) — console-proof and re-runnable.
 

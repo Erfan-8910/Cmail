@@ -22,6 +22,7 @@
 // 0014 migration yet — a storage hiccup must never become a mail outage.
 import type { Env } from './util';
 import { now, getSettings, setSetting } from './util';
+import { logEvent } from './events';
 
 // the inline budget of one attachments row (raw bytes) — matches emailin.ts
 export const INLINE_BUDGET_RAW = 675_000;
@@ -175,6 +176,9 @@ export async function ensureRoom(env: Env, needBytes: number): Promise<RoomResul
     }
     if (!c.auto_clean) {
       out.full = true;
+      // v3.2.8 — the ceiling moment rings the bell ONCE (the transition,
+      // not every delivery that finds the flag already lit)
+      if (!u.full_at) await logEvent(env, 'storage', { type: 'full', pct: Math.round((u.used_bytes / c.quota_bytes) * 100) });
       if (!u.full_at) await setSetting(env, 'storage_full_at', String(now()));
       return out;
     }
@@ -186,8 +190,9 @@ export async function ensureRoom(env: Env, needBytes: number): Promise<RoomResul
     const overLine = u.used_bytes - c.quota_bytes * (TARGET_PCT / 100);
     const r = await freeSpace(env, overLine, c.quota_bytes);
     out.freed = r.freed; out.deleted = r.deleted; out.cleaned = r.deleted > 0;
-    // room made (or nothing left to delete) — refresh the full flag honestly
+    // v3.2.8 — a sweep that actually freed room rings the bell with its haul
     if (out.cleaned) {
+      await logEvent(env, 'storage', { type: 'cleanup', freed: r.freed, deleted: r.deleted });
       const u2 = await usage(env);
       if (u2.used_bytes + needBytes <= c.quota_bytes) {
         await setSetting(env, 'storage_full_at', '0');
@@ -197,7 +202,10 @@ export async function ensureRoom(env: Env, needBytes: number): Promise<RoomResul
       }
     } else {
       out.full = true;
-      if (!u.full_at) await setSetting(env, 'storage_full_at', String(now()));
+      if (!u.full_at) {
+        await logEvent(env, 'storage', { type: 'full', pct: Math.round((u.used_bytes / c.quota_bytes) * 100) });
+        await setSetting(env, 'storage_full_at', String(now()));
+      }
     }
   } catch { /* storage bookkeeping must never break delivery */ }
   return out;

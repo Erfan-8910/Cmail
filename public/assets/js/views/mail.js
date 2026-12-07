@@ -2087,6 +2087,7 @@ function openLightbox(images, at) {
 
   const frame = h('div', { class: 'lightbox__frame' });
   const counter = h('span', { class: 'lightbox__counter mono' }, '');
+  const zoomEl = h('span', { class: 'lightbox__zoom mono' }, '100%');
   const img = h('img', { class: 'lightbox__img', alt: '', draggable: 'false' });
   frame.append(img);
   const stage = h('div', { class: 'lightbox__stage' }, frame);
@@ -2094,8 +2095,22 @@ function openLightbox(images, at) {
   const apply = () => {
     img.style.transform = `translate(${px}px, ${py}px) scale(${scale})`;
     img.classList.toggle('is-zoom', scale > 1.05);
+    // v3.2.8 — the zoom reads itself honestly, no guessing
+    zoomEl.textContent = `${Math.round(scale * 100)}%`;
   };
   const reset = () => { scale = 1; px = 0; py = 0; img.classList.remove('is-live'); apply(); };
+
+  // v3.2.8 — the filmstrip: every picture of the letter as a tiny thumb,
+  // the live one lit; a click jumps straight there. Desktop and phone both
+  // get it — swiping stays, hopping joins.
+  const strip = h('div', { class: 'lightbox__strip', role: 'tablist', 'aria-label': t('attachTitle') });
+  images.forEach((im, i) => {
+    const th = h('button', { class: 'lightbox__thumb', tabindex: '-1', 'aria-label': String(i + 1) },
+      h('img', { src: attUrl(im, 'inline'), alt: '', loading: 'lazy', draggable: 'false' }));
+    th.addEventListener('click', (e) => { e.stopPropagation(); idx = i; paint(); vibrate(3); });
+    strip.append(th);
+  });
+  strip.style.display = images.length > 1 ? '' : 'none';
 
   const dl = h('button', { class: 'icon-btn', title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download'));
   dl.addEventListener('click', () => download(attDlUrl(images[idx]), { name: images[idx].filename ?? 'image', fallbackHref: attUrl(images[idx]) }));
@@ -2113,6 +2128,9 @@ function openLightbox(images, at) {
     prev.style.visibility = next.style.visibility = many ? '' : 'hidden';
     const nameEl = lbEl.querySelector('.lightbox__name');
     if (nameEl) nameEl.textContent = a.filename ?? '';
+    // the strip's live thumb lights up and keeps itself in view
+    [...strip.children].forEach((c2, i) => c2.classList.toggle('is-on', i === idx));
+    strip.children[idx]?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     // the neighbours load quietly — a swipe never shows a blank frame
     if (many) for (const d of [-1, 1]) {
       const nb = images[(idx + d + images.length) % images.length];
@@ -2198,9 +2216,11 @@ function openLightbox(images, at) {
     h('div', { class: 'lightbox__bar' },
       h('span', { class: 'lightbox__name' }, ''),
       counter,
+      zoomEl,
       h('span', { style: { flex: '1' } }),
       dl, close),
-    prev, next);
+    prev, next,
+    strip);
   el._step = step;
   document.body.append(el);
   lbEl = el;
@@ -2218,39 +2238,134 @@ function openLightbox(images, at) {
 function openVideoViewer(a) {
   vibrate(5);
   const name = a.filename ?? 'video';
-  const v = h('video', { class: 'attview__video', controls: true, playsinline: true, preload: 'metadata' });
+  // v3.2.8 — the dedicated video player, drawn in Cmail's glass: no more
+  // the browser's bare controls — a railed seek with a buffered trail and
+  // commit-on-release scrubbing, fa-digit clocks, big center play, skip ±10,
+  // volume with mute memory, speed cycling, PiP, true fullscreen and the
+  // keyboard (Space · ←/→ · M · F). The resume memory stays: the film
+  // remembers where the eye left it.
+  const v = h('video', { class: 'vplayer__video', playsinline: true, preload: 'metadata' });
   v.src = attUrl(a, 'inline');
-  // remember where the eye left the film — reopen resumes from there
+
+  // ----- shared volume/speed memory with the audio player -----
+  let vol = 1;
+  try { const s = +localStorage.getItem('cmail_vol'); if (Number.isFinite(s) && s > 0) vol = s; } catch { /* */ }
+  v.volume = vol; v.muted = vol === 0;
+
+  // ----- resume memory -----
   const memoKey = `cmail_vpos:${a.id}`;
   try { const at = +localStorage.getItem(memoKey); if (at > 3 && Number.isFinite(at)) v.addEventListener('loadedmetadata', () => { try { v.currentTime = Math.min(at, v.duration - 1); } catch { /* */ } }, { once: true }); } catch { /* */ }
-  v.addEventListener('timeupdate', () => { try { localStorage.setItem(memoKey, String(Math.floor(v.currentTime))); } catch { /* */ } });
+  let memoT = 0;
+  v.addEventListener('timeupdate', () => {
+    const n = Date.now();
+    if (n - memoT < 3000) return;
+    memoT = n;
+    try { localStorage.setItem(memoKey, String(Math.floor(v.currentTime))); } catch { /* */ }
+  });
+
+  // ----- the seek rail (commit-on-release, the audio player's own manners) -----
+  const rail = h('div', { class: 'vplayer__rail', role: 'slider', 'aria-label': t('playerSeek'), tabindex: '0' },
+    h('span', { class: 'vplayer__trail' }, ''));
+  const fill = h('span', { class: 'vplayer__fill' }, '');
+  const knob = h('span', { class: 'vplayer__knob' }, '');
+  rail.append(fill, knob);
+  const timeEl = h('span', { class: 'vplayer__clock mono' }, faClock(0));
+  const durEl = h('span', { class: 'vplayer__dur mono' }, faClock(0));
+  const isRtl = () => document.documentElement.dir === 'rtl';
+  let dragging = false;
+  let dragRatio = 0;
+  const ratioAt = (clientX) => {
+    const r = rail.getBoundingClientRect();
+    const raw = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)));
+    return isRtl() ? 1 - raw : raw;
+  };
+  const paintRail = () => {
+    const d = Number.isFinite(v.duration) ? v.duration : 0;
+    const r = dragging ? dragRatio : (d > 0 ? Math.min(1, (v.currentTime || 0) / d) : 0);
+    fill.style.width = `${r * 100}%`;
+    knob.style.insetInlineStart = `${r * 100}%`;
+    timeEl.textContent = faClock(r * d);
+    let buf = 0;
+    try { for (let i = 0; i < v.buffered.length; i++) { if (v.buffered.start(i) <= (v.currentTime || 0) + 0.5) buf = Math.max(buf, v.buffered.end(i)); } } catch { /* no ranges yet */ }
+    rail.querySelector('.vplayer__trail')?.style.setProperty('--buf', d > 0 ? `${Math.min(100, (buf / d) * 100)}%` : '0%');
+  };
+  rail.addEventListener('pointerdown', (e) => {
+    if (!Number.isFinite(v.duration)) return;
+    try { rail.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
+    dragging = true;
+    dragRatio = ratioAt(e.clientX);
+    paintRail();
+    const move = (ev) => { dragRatio = ratioAt(ev.clientX); paintRail(); };
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!dragging) return;
+      dragging = false;
+      try { v.currentTime = ratioAt(ev.clientX) * v.duration; } catch { /* dead stream */ }
+      paintRail();
+      vibrate(3);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+  rail.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { v.currentTime = Math.min(v.duration || 1e9, v.currentTime + 5); e.preventDefault(); }
+    if (e.key === 'ArrowLeft') { v.currentTime = Math.max(0, v.currentTime - 5); e.preventDefault(); }
+  });
+
+  // ----- the keys -----
+  const playBtn = h('button', { class: 'vplayer__key', 'aria-label': t('playerPlay') }, icon('play'), icon('pause'));
+  const centerPlay = h('button', { class: 'vplayer__center', 'aria-label': t('playerPlay') }, icon('play'));
+  const toggle = () => {
+    if (v.paused) v.play().catch(() => { });
+    else v.pause();
+    vibrate(5);
+  };
+  playBtn.addEventListener('click', toggle);
+  centerPlay.addEventListener('click', toggle);
+  v.addEventListener('click', toggle);
 
   const skip = (d) => () => { try { v.currentTime = Math.min(v.duration || 1e9, Math.max(0, v.currentTime + d)); vibrate(3); } catch { /* */ } };
-  const backBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoBack10'), 'aria-label': t('videoBack10') }, icon('back10'));
+  const backBtn = h('button', { class: 'vplayer__key vplayer__key--ghost', title: t('videoBack10'), 'aria-label': t('videoBack10') }, icon('back10'));
   backBtn.addEventListener('click', skip(-10));
-  const fwdBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoFwd10'), 'aria-label': t('videoFwd10') }, icon('fwd10'));
+  const fwdBtn = h('button', { class: 'vplayer__key vplayer__key--ghost', title: t('videoFwd10'), 'aria-label': t('videoFwd10') }, icon('fwd10'));
   fwdBtn.addEventListener('click', skip(10));
 
   const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
-  let sIdx = 1;
-  const speedBtn = h('button', { class: 'btn btn--sm btn--ghost mono', title: t('playerSpeed'), 'aria-label': t('playerSpeed') }, `${SPEEDS[sIdx]}×`);
+  let sIdx = Math.max(0, SPEEDS.indexOf(1));
+  const speedBtn = h('button', { class: 'vplayer__key vplayer__key--ghost mono', title: t('playerSpeed'), 'aria-label': t('playerSpeed') }, `${SPEEDS[sIdx]}×`);
   speedBtn.addEventListener('click', () => {
     sIdx = (sIdx + 1) % SPEEDS.length;
     v.playbackRate = SPEEDS[sIdx];
     speedBtn.textContent = `${SPEEDS[sIdx]}×`;
     vibrate(3);
   });
+  try { const r0 = +localStorage.getItem('cmail_vrate'); if (Number.isFinite(r0) && SPEEDS.includes(r0)) { sIdx = SPEEDS.indexOf(r0); v.playbackRate = r0; speedBtn.textContent = `${r0}×`; } } catch { /* */ }
 
-  const fullBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoFull'), 'aria-label': t('videoFull') }, icon('maximize'));
+  const volBtn = h('button', { class: 'vplayer__key vplayer__key--ghost', title: t('playerVolume'), 'aria-label': t('playerVolume') }, icon('volume2'));
+  const volIn = h('input', { class: 'vplayer__vol', type: 'range', min: '0', max: '1', step: '0.01', value: String(vol), 'aria-label': t('playerVolume') });
+  const volPaint = () => {
+    volBtn.classList.toggle('is-mute', v.muted || v.volume === 0);
+    volIn.value = String(v.muted ? 0 : v.volume);
+  };
+  volBtn.addEventListener('click', () => { v.muted = !v.muted; volPaint(); });
+  volIn.addEventListener('input', () => {
+    v.volume = +volIn.value; v.muted = +volIn.value === 0;
+    try { localStorage.setItem('cmail_vol', volIn.value); } catch { /* */ }
+    volPaint();
+  });
+
+  const fullBtn = h('button', { class: 'vplayer__key vplayer__key--ghost', title: t('videoFull'), 'aria-label': t('videoFull') }, icon('maximize'));
   fullBtn.addEventListener('click', async () => {
     try {
-      const stage = v.parentElement;
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (stage?.requestFullscreen) await stage.requestFullscreen();
       else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();   // iPhone's own door
-    } catch { /* the platform refused — the native controls still answer */ }
+    } catch { /* the platform refused — the bar still answers */ }
   });
-  const pipBtn = h('button', { class: 'btn btn--sm btn--ghost', title: t('videoPip'), 'aria-label': t('videoPip') }, icon('pip'));
+  const pipBtn = h('button', { class: 'vplayer__key vplayer__key--ghost', title: t('videoPip'), 'aria-label': t('videoPip') }, icon('pip'));
   pipBtn.addEventListener('click', async () => {
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
@@ -2261,19 +2376,68 @@ function openVideoViewer(a) {
   const dlBtn = h('button', { class: 'btn btn--sm', title: t('attDownload'), 'aria-label': t('attDownload') }, icon('download'), h('span', { class: 'hide-sm' }, t('attDownload')));
   dlBtn.addEventListener('click', () => download(attDlUrl(a), { name, fallbackHref: attUrl(a) }));
 
+  // ----- state paints: play/pause faces, buffering, the center key -----
+  const statePaint = () => {
+    const playing = !v.paused && !v.ended;
+    stage.classList.toggle('is-playing', playing);
+    stage.classList.toggle('is-buffer', playing && v.readyState < 3);
+  };
+  for (const ev of ['play', 'pause', 'playing', 'waiting', 'canplay', 'ended']) v.addEventListener(ev, () => { statePaint(); paintRail(); });
+  for (const ev of ['timeupdate', 'loadedmetadata', 'durationchange', 'progress']) v.addEventListener(ev, paintRail);
+  v.addEventListener('error', () => toast(t('playerError'), 'err', 3000));
+
+  // ----- the keyboard: Space · arrows · M · F — only while this stage lives -----
+  const keys = (e) => {
+    const tgt = e.target;
+    if (tgt && tgt.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (e.key === ' ') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); skip(isRtl() ? 10 : -10)(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); skip(isRtl() ? -10 : 10)(); }
+    else if (e.key.toLowerCase() === 'm') { v.muted = !v.muted; volPaint(); }
+    else if (e.key.toLowerCase() === 'f') fullBtn.click();
+  };
+  document.addEventListener('keydown', keys, true);
+
+  const stage = h('div', { class: 'vplayer' },
+    v,
+    h('span', { class: 'vplayer__buf', 'aria-hidden': 'true' }, h('span', { class: 'spin--inline' }, icon('refresh'))),
+    centerPlay,
+    h('div', { class: 'vplayer__bar' },
+      playBtn,
+      backBtn, fwdBtn,
+      timeEl,
+      rail,
+      durEl,
+      h('span', { class: 'vplayer__volwrap' }, volBtn, volIn),
+      speedBtn, pipBtn, fullBtn));
+
   const m = modal({
-    title: name, iconName: 'film', wide: true, cls: 'attview',
-    body: [v],
-    footer: [
-      backBtn, fwdBtn, speedBtn,
-      h('span', { style: { flex: '1' } }),
-      fullBtn, pipBtn, dlBtn,
-      h('button', { class: 'btn btn--ghost', onclick: () => { try { v.pause(); } catch { /* */ } m.close(); } }, t('close'))],
+    title: name, iconName: 'film', wide: true, cls: 'attview attview--video',
+    body: [stage],
+    footer: [dlBtn, h('span', { style: { flex: '1' } }),
+      h('button', { class: 'btn btn--ghost', onclick: () => m.close() }, t('close'))],
+    onClose: () => {
+      document.removeEventListener('keydown', keys, true);
+      try { v.pause(); } catch { /* */ }
+      try { localStorage.setItem(memoKey, String(Math.floor(v.currentTime))); } catch { /* */ }
+    },
   });
   // a guest without the download permission simply never held the button —
   // the strip's keys all degrade politely on engines that lack them
   if (!('requestPictureInPicture' in HTMLVideoElement.prototype)) pipBtn.style.display = 'none';
   if (!document.fullscreenEnabled && !v.webkitEnterFullscreen) fullBtn.style.display = 'none';
+  volPaint();
+  statePaint();
+  paintRail();
+}
+
+// the fa-digit video clock — the same voice as the audio player
+function faClock(sec) {
+  if (!Number.isFinite(sec)) sec = 0;
+  sec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  const raw = `${m}:${String(s).padStart(2, '0')}`;
+  return lang === 'fa' ? raw.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : raw;
 }
 
 async function openFileViewer(a, kind) {

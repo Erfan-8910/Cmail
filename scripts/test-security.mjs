@@ -255,6 +255,11 @@ const gPw = await req('POST', '/api/auth/password', { current: 'x', next: PW3 },
 ok("guest can't touch the panel password", gPw.status === 403, `got ${gPw.status}`);
 const gAdmin = await req('GET', '/api/admin/overview', null, gcookie);
 ok("guest can't reach admin APIs", gAdmin.status === 403 || gAdmin.status === 401, `got ${gAdmin.status}`);
+// v3.2.8 — the bell is the admin's room: a guest never hears it ring
+const gBell = await req('GET', '/api/admin/bell', null, gcookie);
+ok("guest can't read the bell feed", gBell.status === 403 || gBell.status === 401, `got ${gBell.status}`);
+const gBellSeen = await req('POST', '/api/admin/bell/seen', null, gcookie);
+ok("guest can't mark the bell seen", gBellSeen.status === 403 || gBellSeen.status === 401, `got ${gBellSeen.status}`);
 const gTotpSecret = await req('GET', '/api/totp/tfa_x/secret', null, gcookie);
 ok("guest can't reveal a foreign vault secret", gTotpSecret.status === 404, `got ${gTotpSecret.status}`);
 

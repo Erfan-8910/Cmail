@@ -89,6 +89,42 @@ app.get('/', (c) => {
 });
 app.get('/index.html', (c) => asset('index.html') ?? c.text('Not found', 404));
 app.get('/manifest.json', (c) => asset('manifest.json') ?? c.text('Not found', 404));
+
+// v3.2.8 — the notification service worker. Chrome notifications ride a
+// service worker by law: this tiny script IS the piece that lets a new-mail
+// notification appear while the tab is buried, and lets a CLICK on that
+// notification bring the right letter back on screen (focus the living
+// window and tell it where to go, or open a fresh one). Served from the
+// root so its scope covers the whole panel.
+const SW_SOURCE = `// Cmail - notification service worker (v3.2.8)
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('notificationclick', (e) => {
+  const data = e.notification.data || {};
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const url = data.url || '/';
+    for (const c of all) {
+      try {
+        await c.focus();
+        c.postMessage({ type: 'cmail:open', url });
+        return;
+      } catch { /* a window that refuses focus - try the next */ }
+    }
+    return self.clients.openWindow(new URL(url, self.location.origin).href);
+  })());
+});
+self.addEventListener('message', (e) => { if (e.data === 'cmail:skip-waiting') self.skipWaiting(); });
+`;
+app.get('/sw.js', (c) => new Response(SW_SOURCE, {
+  status: 200,
+  headers: {
+    'Content-Type': 'application/javascript; charset=utf-8',
+    'Service-Worker-Allowed': '/',
+    'Cache-Control': 'no-cache',
+  },
+}));
 app.get('/assets/*', (c) => {
   let name = '';
   try { name = decodeURIComponent(new URL(c.req.url).pathname); } catch { return c.text('Bad request', 400); }

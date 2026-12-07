@@ -329,3 +329,19 @@ CREATE TABLE IF NOT EXISTS attachment_chunks (
   data   TEXT NOT NULL,
   PRIMARY KEY (att_id, idx)
 );
+
+-- ============================================================================
+--  Heal (v3.2.8) — the bell's event log
+-- ----------------------------------------------------------------------------
+--  Installs created before this release get the events table here (the
+--  Setup gate / Health repair runs the same statement list as this file).
+--  On a fresh database the CREATE TABLE already exists, so this statement
+--  is skipped harmlessly as "already exists".
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS events (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  data       TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_time ON events(created_at);

@@ -27,6 +27,57 @@ let rafId = 0;        // the paint loop
 let dragging = false; // a seek drag holds the rail — paint obeys the finger
 let dragRatio = 0;    // the previewed position while the finger is down
 let errored = false;  // one honest error line per track
+// v3.2.8 — the sound's own light: an analyser rides the element and the
+// expanded window paints the spectrum live. Plus the loop key (off · all ·
+// one) and a volume/speed that survive the session — the little memories a
+// real player keeps.
+let audioCtx = null;  // the visualizer's engine (one per element lifetime)
+let analyser = null;  // the spectrum source
+let srcNode = null;   // the element → analyser bridge
+let visRaf = 0;       // the spectrum's paint loop (expanded window only)
+let repeatMode = 0;   // 0 = off · 1 = all · 2 = one
+try { const r0 = parseInt(localStorage.getItem('cmail_repeat') ?? '0', 10); if (r0 === 1 || r0 === 2) repeatMode = r0; } catch { /* fresh guest */ }
+try { const s0 = parseFloat(localStorage.getItem('cmail_rate') ?? ''); if (SPEEDS.includes(s0)) speedIdx = SPEEDS.indexOf(s0); } catch { /* */ }
+
+// the spectrum: 48 bars, the accent color reads itself from the mood
+const BARS = 48;
+let vizCanvas = null;
+let vizCtx2d = null;
+function vizAccent() { return getComputedStyle(document.documentElement).getPropertyValue('--acc') || '#7fd1a8'; }
+
+function teardownAudioGraph() {
+  cancelAnimationFrame(visRaf); visRaf = 0;
+  try { srcNode?.disconnect(); } catch { /* already gone */ }
+  try { analyser?.disconnect(); } catch { /* already gone */ }
+  srcNode = null; analyser = null; vizCanvas = null; vizCtx2d = null;
+  try { audioCtx?.close(); } catch { /* already closed */ }
+  audioCtx = null;
+}
+
+// the element → analyser bridge. Attached lazily on the first `playing`
+// event, and only when REAL user activation stands behind the sound: a
+// context without activation is born suspended and would swallow the
+// element's voice into a dead graph — the song must never stall because
+// of the decoration. A real tap always carries activation, so every
+// honest play wires the spectrum; synthetic or gesture-less plays just
+// keep the CSS equalizer.
+function wireVisualizer() {
+  try {
+    if (!audio || analyser) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!navigator.userActivation?.hasBeenActive) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state !== 'running') { audioCtx.resume().catch(() => { }); return; }
+    srcNode = audioCtx.createMediaElementSource(audio);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.82;
+    srcNode.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    if (sheet?.isConnected && !visRaf) startSpectrum();
+  } catch { analyser = null; } // a hostile engine — the CSS equalizer still dances
+}
 
 // Persian digits for the timer, the way the rest of the panel speaks
 const faNums = (s) => lang === 'fa' ? String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(s);
@@ -48,6 +99,7 @@ export function closePlayer() {
   cancelAnimationFrame(rafId); rafId = 0;
   try { audio?.pause(); } catch { /* already gone */ }
   audio?.remove(); audio = null;
+  teardownAudioGraph();
   const deadBar = el, deadSheet = sheet;
   el = null; sheet = null; cur = null; list = null; idx = -1;
   deadSheet?.classList.remove('is-in');
@@ -132,6 +184,13 @@ export function playTrack(opts) {
     paintTrack();
   }
 
+  // the memories: volume and speed survive the session (v3.2.8)
+  try {
+    const v0 = parseFloat(localStorage.getItem('cmail_vol') ?? '');
+    if (Number.isFinite(v0) && v0 >= 0 && v0 <= 1) { audio.volume = v0; audio.muted = v0 === 0; }
+  } catch { /* */ }
+  audio.playbackRate = SPEEDS[speedIdx];
+
   const wantsPlay = opts.autoPlay !== false;
   if (wantsPlay) audio.play().catch(() => { /* the tap on the bar starts it */ });
   syncState();
@@ -142,12 +201,30 @@ export function playTrack(opts) {
 function cycleSpeed() {
   speedIdx = (speedIdx + 1) % SPEEDS.length;
   if (audio) audio.playbackRate = SPEEDS[speedIdx];
+  try { localStorage.setItem('cmail_rate', String(SPEEDS[speedIdx])); } catch { /* private mode */ }
   const s = faNums(`${SPEEDS[speedIdx]}×`);
   const bs = el?.querySelector('.cmplayer__speed');
   if (bs) bs.textContent = s;
   const xs = sheet?.querySelector('.cmx__speed');
   if (xs) xs.textContent = s;
   vibrate(4);
+}
+
+// the loop key: off → all → one. The glyph stays; the state lives in the
+// classes (a dot for all, a “۱” for one) and in the ended-handler.
+function cycleRepeat() {
+  repeatMode = (repeatMode + 1) % 3;
+  try { localStorage.setItem('cmail_repeat', String(repeatMode)); } catch { /* private mode */ }
+  paintRepeat();
+  vibrate(4);
+}
+function paintRepeat() {
+  for (const root of [el, sheet]) {
+    const b = root?.querySelector?.('.cmplayer__rep, .cmx__rep');
+    if (!b) continue;
+    b.classList.toggle('is-on', repeatMode === 1);
+    b.classList.toggle('is-one', repeatMode === 2);
+  }
 }
 
 // ---------- Media Session: lock screen + hardware keys ----------
@@ -289,6 +366,7 @@ function build(track) {
   const vol = h('input', { class: 'cmplayer__vol', type: 'range', min: '0', max: '1', step: '0.01', value: '1', title: t('playerVolume'), 'aria-label': t('playerVolume') });
   vol.addEventListener('input', () => {
     if (audio) { audio.volume = +vol.value; audio.muted = +vol.value === 0; }
+    try { localStorage.setItem('cmail_vol', vol.value); } catch { /* private mode */ }
     vol.classList.toggle('is-mute', +vol.value === 0);
   });
 
@@ -299,6 +377,10 @@ function build(track) {
   // --- download: the honest pipeline (never a useless file again) ---
   const dlBtn = h('button', { class: 'icon-btn cmplayer__dl', title: t('playerDownload'), 'aria-label': t('playerDownload') }, icon('download'));
   dlBtn.addEventListener('click', () => download(cur?.dl ?? cur?.url ?? '', { name: cur?.title ?? 'audio', fallbackHref: cur?.dl ?? cur?.url }));
+
+  // --- the loop key (v3.2.8): off · all · one ---
+  const repBtn = h('button', { class: 'icon-btn cmplayer__rep', title: t('playerRepeat'), 'aria-label': t('playerRepeat') }, icon('repeat'));
+  repBtn.addEventListener('click', () => cycleRepeat());
 
   // --- expand: the window unfolds (the whole bar body is a key too) ---
   const expandBtn = h('button', { class: 'icon-btn cmplayer__expand', title: t('playerExpand'), 'aria-label': t('playerExpand') }, icon('expandUp'));
@@ -311,18 +393,32 @@ function build(track) {
   const opener = h('button', { class: 'cmplayer__opener', 'aria-label': t('playerExpand'), title: t('playerExpand') }, eq, title, counter);
   opener.addEventListener('click', () => expandSheet());
 
-  el.append(playBtn, opener, rail, timeEl, prevBtn, nextBtn, vol, speedBtn, dlBtn, expandBtn, closeBtn);
+  el.append(playBtn, opener, rail, timeEl, prevBtn, nextBtn, vol, speedBtn, repBtn, dlBtn, expandBtn, closeBtn);
   requestAnimationFrame(() => el.classList.add('is-in'));
   window.addEventListener('keydown', escClose, true);
   window.addEventListener('keydown', keyPlay, true);
+  // the spectrum attaches itself the first time the sound truly flows —
+  // never before (a suspended context would swallow the element's voice)
+  audio.addEventListener('playing', wireVisualizer, { passive: true });
+  audio.addEventListener('play', wireVisualizer, { passive: true });
   audio.playbackRate = SPEEDS[speedIdx];
 
   const events = ['timeupdate', 'loadedmetadata', 'durationchange', 'progress'];
   for (const ev of events) audio.addEventListener(ev, () => paintAll());
   for (const ev of ['play', 'pause', 'playing', 'waiting', 'canplay']) audio.addEventListener(ev, syncState);
-  // a song that ends hands the stage to the next one — the playlist walks itself
+  // a song that ends hands the stage to the next one — the playlist walks
+  // itself; the loop key (all/one) decides when the walk comes home
   audio.addEventListener('ended', () => {
     syncState(); paintAll();
+    if (repeatMode === 2) {
+      try { audio.currentTime = 0; audio.play().catch(() => { }); } catch { /* */ }
+      return;
+    }
+    if (repeatMode === 1) {
+      if (list && list.length > 1) stepTrack(1);
+      else { try { audio.currentTime = 0; audio.play().catch(() => { }); } catch { /* */ } }
+      return;
+    }
     if (list && list.length > 1) stepTrack(1);
   });
   // a dead stream never stays mute and mysterious: the bar names the failure
@@ -350,6 +446,8 @@ function collapseSheet() {
   if (!sheet) return;
   const dead = sheet;
   sheet = null;
+  cancelAnimationFrame(visRaf); visRaf = 0;   // the spectrum sleeps with the window
+  vizCanvas = null; vizCtx2d = null;
   dead.classList.remove('is-in');
   el?.classList.remove('is-behind');
   setTimeout(() => dead.remove(), 340);
@@ -357,6 +455,10 @@ function collapseSheet() {
 
 function buildSheet() {
   const many = !!list && list.length > 1;
+
+  // the live spectrum (v3.2.8): a thin canvas behind the disc — the sound
+  // paints its own light, in the mood's accent, only while the window stands
+  vizCanvas = h('canvas', { class: 'cmx__viz', 'aria-hidden': 'true' });
 
   // the artwork disc: a gradient vinyl that spins while the sound flows
   const disc = h('div', { class: 'cmx__disc', 'aria-hidden': 'true' },
@@ -388,15 +490,18 @@ function buildSheet() {
     syncState();
   });
 
-  // the secondary row: volume · speed · download · collapse
+  // the secondary row: volume · speed · loop · download · collapse
   const vol = h('input', { class: 'cmx__vol', type: 'range', min: '0', max: '1', step: '0.01', value: String(audio.volume ?? 1), title: t('playerVolume'), 'aria-label': t('playerVolume') });
   vol.addEventListener('input', () => {
     if (audio) { audio.volume = +vol.value; audio.muted = +vol.value === 0; }
+    try { localStorage.setItem('cmail_vol', vol.value); } catch { /* private mode */ }
     vol.classList.toggle('is-mute', +vol.value === 0);
     el?.querySelector('.cmplayer__vol')?.classList.toggle('is-mute', +vol.value === 0);
   });
   const speedBtn = h('button', { class: 'cmx__speed mono', title: t('playerSpeed'), 'aria-label': t('playerSpeed') }, faNums(`${SPEEDS[speedIdx]}×`));
   speedBtn.addEventListener('click', () => cycleSpeed());
+  const repBtn = h('button', { class: 'icon-btn cmx__rep', title: t('playerRepeat'), 'aria-label': t('playerRepeat') }, icon('repeat'));
+  repBtn.addEventListener('click', () => cycleRepeat());
   const dlBtn = h('button', { class: 'icon-btn', title: t('playerDownload'), 'aria-label': t('playerDownload') }, icon('download'));
   dlBtn.addEventListener('click', () => download(cur?.dl ?? cur?.url ?? '', { name: cur?.title ?? 'audio', fallbackHref: cur?.dl ?? cur?.url }));
   const collapseBtn = h('button', { class: 'icon-btn', title: t('playerCollapse'), 'aria-label': t('playerCollapse') }, icon('chevron'));
@@ -420,17 +525,61 @@ function buildSheet() {
 
   const card = h('div', { class: 'cmx glass', role: 'dialog', 'aria-modal': 'false', 'aria-label': t('playerTitle') },
     collapseBtn,
+    vizCanvas,
     disc, title, sub,
     h('div', { class: 'cmx__railrow' }, timeEl, rail, remainEl),
     h('div', { class: 'cmx__ctrls' }, prevBtn, playBtn, nextBtn),
-    h('div', { class: 'cmx__tools' }, vol, speedBtn, dlBtn),
+    h('div', { class: 'cmx__tools' }, vol, speedBtn, repBtn, dlBtn),
     queueWrap);
 
   const back = h('div', { class: 'cmx-back', onclick: collapseSheet });
   sheet = h('div', { class: 'cmx-stage' }, back, card);
   document.body.append(sheet);
   el?.classList.add('is-behind');
+  vizCtx2d = vizCanvas.getContext('2d');
+  paintRepeat();
+  startSpectrum();
   syncState();
+}
+
+// ---------- the spectrum — the sound paints its own light ----------
+// 48 bars off the analyser, mirrored from the bottom edge of the canvas,
+// tinted with the mood's accent. The queue's “now” row rides the same data
+// so even the tiny equalizer stops pretending.
+function startSpectrum() {
+  cancelAnimationFrame(visRaf);
+  if (!analyser || !vizCanvas) return;
+  const bins = new Uint8Array(analyser.frequencyBinCount);
+  const step = () => {
+    visRaf = requestAnimationFrame(step);
+    if (!analyser || !vizCanvas?.isConnected) { cancelAnimationFrame(visRaf); visRaf = 0; return; }
+    try { analyser.getByteFrequencyData(bins); } catch { return; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(vizCanvas.clientWidth * dpr) || 300;
+    const ch = Math.round(vizCanvas.clientHeight * dpr) || 80;
+    if (vizCanvas.width !== cw || vizCanvas.height !== ch) { vizCanvas.width = cw; vizCanvas.height = ch; }
+    const c = vizCtx2d;
+    if (!c) return;
+    c.clearRect(0, 0, cw, ch);
+    const acc = vizAccent().trim() || '#7fd1a8';
+    const bw = cw / BARS;
+    for (let i = 0; i < BARS; i++) {
+      const v = bins[Math.min(bins.length - 1, Math.floor((i / BARS) * bins.length * 0.72))] / 255;
+      const bh = Math.max(2 * dpr, v * ch * 0.92);
+      c.globalAlpha = 0.22 + v * 0.62;
+      c.fillStyle = acc;
+      c.fillRect(i * bw + bw * 0.2, ch - bh, bw * 0.6, bh);
+    }
+    c.globalAlpha = 1;
+    // the now-row's three bars breathe with the real data
+    const now = sheet?.querySelector('.cmx__qrow.is-now');
+    if (now) {
+      const bars = now.querySelectorAll('.cmx__qeq i');
+      const picks = [bins[6] ?? 0, bins[13] ?? 0, bins[22] ?? 0];
+      bars.forEach((b, i) => { b.style.transform = `scaleY(${Math.max(0.18, (picks[i] ?? 0) / 220)})`; });
+    }
+  };
+  visRaf = requestAnimationFrame(step);
 }
 
 // ---------- state mirrors ----------
@@ -453,7 +602,7 @@ function paintTrack() {
   const name = fmtName(cur?.title ?? '');
   const many = !!list && list.length > 1;
   const ot = el?.querySelector('.cmplayer__t b');
-  if (ot) ot.textContent = name;
+  if (ot) { ot.textContent = name; ot.classList.toggle('is-long', name.length > 30); }
   const counter = el?.querySelector('.cmplayer__count');
   if (counter) {
     counter.style.display = many ? '' : 'none';
@@ -498,8 +647,14 @@ function startLoop() {
   rafId = requestAnimationFrame(step);
 }
 
+let lastStateSync = 0;
 function paintAll() {
   if (!audio) return;
+  // the state mirrors ride the same clock — a window built inside a
+  // buffering micro-moment catches up within one beat instead of waiting
+  // for the next play/pause event that may never come
+  const n = Date.now();
+  if (n - lastStateSync > 320) { lastStateSync = n; syncState(); }
   const d = Number.isFinite(audio.duration) ? audio.duration : 0;
   const r = dragging ? dragRatio : (d > 0 ? Math.min(1, (audio.currentTime || 0) / d) : 0);
   // buffered ranges → a soft trail behind the fill

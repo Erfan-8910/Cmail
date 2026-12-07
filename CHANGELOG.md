@@ -1,8 +1,69 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-326) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-328) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.2.8 — 2026-12-07
+
+**Chrome speaks, the bell rings, and every player gets new clothes.** The
+attention release: click-through Chrome notifications, the admin's system
+bell with the event log, the cursor wardrobe, and the polish round for every
+player — live spectrum in the audio window, a full custom video player, the
+lightbox filmstrip.
+
+### Notifications (Settings → اعلان‌ها)
+- Chrome notifications end to end: the keepalive detects the arrival, the
+  service worker at `/sw.js` shows the system notification (sender +
+  subject) and `notificationclick` focuses the living window with the deep
+  link (`#/mail/m/<id>`) or opens a fresh one
+- the settings room speaks honestly in every state: granted / denied (with
+  the way back via the browser's site settings) / not asked yet / unsupported
+- background-only default: the on-screen inbox announces through its own
+  island and Chrome stays quiet; a test notification exercises the whole pipe
+- registration happens quietly at boot for already-opted-in sessions
+
+### The system bell (admin)
+- migration 0016 `events` table + `logEvent()` fire-and-forget writers:
+  `mail_in` (emailin), `temp_expired` + `retention` + `pruneEvents`
+  (scheduledCleanup), storage cleanup/full transitions (ensureRoom, and the
+  manual `/api/storage/clean` now rings too)
+- `GET /api/admin/bell` — latest 30 events, the unseen count (time-based on
+  `bell_seen_at`), the live storage gauge, cron + mail heartbeats;
+  `POST /api/admin/bell/seen`; both admin-gated (403 for guests, in the
+  security matrix)
+- frontend `bell.js`: the pillbar bell with badge + sway, a glass panel
+  (gauges + feed), one poll a minute while signed in, click-through
+  navigation per event, retired on logout
+
+### The cursor wardrobe
+- Settings → Appearance grew a cursor card: default + six designs (glass
+  orb, heart, star, paw, gem, comet), each with main + hand faces drawn as
+  inline SVG data URIs, hotspots per shape
+- applies before first paint (no flicker), persisted in localStorage,
+  I-beam stays native for text fields, hand face for pressables
+
+### Players
+- audio window: a live 48-bar WebAudio spectrum behind the disc (wired only
+  under real user activation — a suspended context can never stall the
+  element), the now-row's bars ride the same data; loop key off/all/one;
+  volume and speed persist across the session
+- video player rebuilt: custom glass bar — commit-on-release seek with the
+  buffered trail, fa-digit clocks, big center play, ±10 skippers, speed
+  cycling, volume with mute memory, PiP, true fullscreen, keyboard
+  (Space · ←/→ · M · F); resume memory kept
+- lightbox: filmstrip rail with the live thumb and honest zoom counter
+
+### Docs & release
+- README.md / README.fa.md: the 3.2.8 story on top, 3.2.6 folded into
+  details, fresh screenshots (bell, notifications, player window with the
+  spectrum, lightbox filmstrip, video player, cursor wardrobe) in both
+  languages, download links → v3.2.8
+- tests: test-v328.mjs (28 checks), security matrix +2 (bell gates) → 113
+
+Tests: `tsc` clean · i18n parity 1034/1034 · security matrix 113/113 ·
+v3.2 22/22 · v3.2.2 29/29 · v3.2.3 14/14 · v3.2.5 47/47 · v3.2.6 22/22 ·
+v3.2.8 28/28
 
 ## 3.2.6 — 2026-12-03
 

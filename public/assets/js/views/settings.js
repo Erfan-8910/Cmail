@@ -1,4 +1,4 @@
-// Cmail — settings view (appearance, security, share, admin: health/general/sending/users)
+// Cmail — settings view (appearance, notifications, security, share, admin: health/general/sending/users)
 import { api, state, errText } from '../api.js';
 import { t, lang, setLang } from '../i18n.js';
 import { h, clear, icon, toast, modal, confirmBox, copyText, fmtBytes, fmtDate, timeAgo, vibrate } from '../ui.js';
@@ -6,6 +6,8 @@ import { setTheme, setAccent, updateLockBadge, refreshLockBadge } from '../app.j
 import { invalidatePrintLogo } from '../print.js';
 import { healthPane } from '../health.js';
 import { sharePane } from './share.js';
+import { notifySupported, permissionState, notifyEnabled, requestEnable, disable as disableNotify, sendTestNotification, bgOnly, setBgOnly, onPermissionChange } from '../notify.js';
+import { CURSORS, currentCursor, applyCursor, cursorPreview, HAS_DESIGN } from '../cursors.js';
 
 // the active settings tab survives re-renders (mood switching redraws the pane)
 let settingsTab = '';
@@ -14,7 +16,7 @@ export async function renderSettings(root, arg) {
   clear(root);
   // a deep link (#/settings/security) opens its tab directly — the 2FA padlock
   // at the top of the page lands exactly on the security room
-  if (arg && ['health', 'appearance', 'security', 'general', 'sending', 'share'].includes(arg)) settingsTab = arg;
+  if (arg && ['health', 'appearance', 'notifications', 'security', 'general', 'sending', 'share'].includes(arg)) settingsTab = arg;
   // self-heal the admin gate: a stale session snapshot (an old tab, a restored
   // cache) must never hide the admin panes — the role is re-checked right here
   if (state.user && state.user.role !== 'admin') {
@@ -30,9 +32,9 @@ export async function renderSettings(root, arg) {
 
   const isAdmin = state.user?.role === 'admin';
   const tabs = isAdmin
-    ? [['health', t('health'), 'zap'], ['appearance', t('appearance'), 'sun'], ['security', t('security'), 'shield'], ['share', t('shareTab'), 'user'], ['general', t('general'), 'settings'], ['sending', t('sending'), 'send']]
-    : [['appearance', t('appearance'), 'sun'], ['security', t('security'), 'shield']];
-  const stDesc = { health: 'stDesc_health', appearance: 'stDesc_appearance', security: 'stDesc_security', share: 'stDesc_share', general: 'stDesc_general', sending: 'stDesc_sending' };
+    ? [['health', t('health'), 'zap'], ['appearance', t('appearance'), 'sun'], ['notifications', t('notifTab'), 'bell'], ['security', t('security'), 'shield'], ['share', t('shareTab'), 'user'], ['general', t('general'), 'settings'], ['sending', t('sending'), 'send']]
+    : [['appearance', t('appearance'), 'sun'], ['notifications', t('notifTab'), 'bell'], ['security', t('security'), 'shield']];
+  const stDesc = { health: 'stDesc_health', appearance: 'stDesc_appearance', notifications: 'stDesc_notifications', security: 'stDesc_security', share: 'stDesc_share', general: 'stDesc_general', sending: 'stDesc_sending' };
 
   const tabBar = h('div', { class: 'filters', style: { padding: 0, marginBottom: '14px' } });
   const body = h('div', {});
@@ -105,6 +107,7 @@ export async function renderSettings(root, arg) {
     resetBtn.style.display = current === 'appearance' ? '' : 'none';
     let pane = null;
     if (current === 'appearance') pane = await appearancePane();
+    else if (current === 'notifications') pane = await notificationsPane();
     else if (current === 'security') pane = await securityPane();
     else if (isAdmin && current === 'health') pane = await healthPane();
     else if (isAdmin && current === 'share') pane = await sharePane();
@@ -168,6 +171,7 @@ async function appearancePane() {
       themeRow,
       langRow),
     paletteCard(),
+    cursorCard(),
   );
 
   // ---------- print identity — the mark on the stamp and the paper ----------
@@ -226,6 +230,122 @@ async function appearancePane() {
   }
 
   return pane;
+}
+
+// ---------- notifications (v3.2.8) — Chrome says it when the panel can't ----------
+// One card, three honest states: the browser can and the user said yes (a
+// green chip, a test button, a way off), the browser asked nothing yet (the
+// tap itself asks), the browser refused (the plain sentence that names the
+// browser's own settings as the way back). Unsupported browsers get a word,
+// never a broken switch.
+async function notificationsPane() {
+  const pane = h('div', { class: 'settings-grid' });
+  const supported = notifySupported();
+  let perm = permissionState();
+  const enabled = () => notifyEnabled();
+
+  let offPerm = null;
+  function redraw() {
+    if (offPerm) { offPerm(); offPerm = null; }
+    notificationsPane().then((p) => {
+      pane.replaceWith(p);
+      // keep the chip honest while the card stays open (the user can flip
+      // the permission in the browser's own settings at any moment)
+      if (supported) offPerm = onPermissionChange(() => redraw());
+    });
+  }
+
+  const permChip = () => {
+    if (!supported) return h('span', { class: 'chip', style: { opacity: '.7' } }, t('notifUnsupported'));
+    if (perm === 'granted') return h('span', { class: 'chip is-ok' }, icon('check'), t('notifPermGranted'));
+    if (perm === 'denied') return h('span', { class: 'chip is-danger' }, icon('x'), t('notifPermDenied'));
+    return h('span', { class: 'chip' }, icon('help'), t('notifPermDefault'));
+  };
+
+  const doEnable = async () => {
+    const p = await requestEnable();
+    perm = p;
+    if (p === 'granted') toast(t('notifEnabledToast'), 'ok', 2000);
+    else if (p === 'denied') toast(t('notifDeniedToast'), 'err', 3800);
+    redraw();
+  };
+  const doDisable = () => {
+    disableNotify();
+    toast(t('notifDisabledToast'), 'ok', 1600);
+    redraw();
+  };
+
+  const toggleRow = h('div', { class: 'set-row set-row--tight' },
+    h('div', {},
+      h('div', { class: 'set-row__t' }, t('notifToggleT')),
+      h('div', { class: 'set-row__d' }, t('notifToggleD'))),
+    h('div', { class: 'row' },
+      enabled()
+        ? h('button', { class: 'chip chip--iconed is-on', onclick: doDisable }, icon('check'), t('notifOn'))
+        : h('button', { class: 'chip chip--iconed', onclick: doEnable, disabled: !supported || perm === 'denied' ? '' : null }, icon('bellRing'), t('notifEnable')),
+      permChip()));
+
+  // only speak when the panel itself cannot: the inbox on screen already
+  // announces arrivals with its own island
+  const bgRow = h('div', { class: 'set-row set-row--tight' },
+    h('div', {},
+      h('div', { class: 'set-row__t' }, t('notifBgOnlyT')),
+      h('div', { class: 'set-row__d' }, t('notifBgOnlyD'))),
+    h('div', { class: 'row' },
+      h('button', { class: `chip chip--iconed ${bgOnly() ? 'is-on' : ''}`, onclick: () => { setBgOnly(!bgOnly()); vibrate(5); redraw(); } },
+        icon(bgOnly() ? 'check' : 'x'), bgOnly() ? t('notifOn') : t('notifOff'))));
+
+  const testBtn = h('button', { class: 'btn btn--sm btn--primary', disabled: enabled() ? null : '' , onclick: async () => {
+    vibrate(6);
+    const ok2 = await sendTestNotification();
+    toast(ok2 ? t('notifTestSent') : t('notifTestFail'), ok2 ? 'ok' : 'err', 2400);
+  } }, icon('bellRing'), t('notifTest'));
+  if (!enabled()) testBtn.style.opacity = '.5';
+
+  pane.append(h('div', { class: 'glass card set-card' },
+    h('h3', { class: 'set-card__t' }, icon('bell'), t('notifCardTitle')),
+    h('p', { class: 'small muted set-card__d' }, t('notifCardD')),
+    toggleRow,
+    supported && perm === 'denied' ? h('p', { class: 'small muted', style: { margin: '8px 0 0' } }, t('notifDeniedHelp')) : '',
+    bgRow,
+    h('div', { class: 'set-row set-row--tight' },
+      h('div', {},
+        h('div', { class: 'set-row__t' }, t('notifTestT')),
+        h('div', { class: 'set-row__d' }, t('notifTestD'))),
+      h('div', { class: 'row' }, testBtn)),
+  ));
+  return pane;
+}
+
+// ---------- the cursor wardrobe (v3.2.8) ----------
+// every design is a tile: the drawing itself as the preview, its name under
+// it, the active one lit. The tap applies instantly — the pointer changes
+// before the eye reaches the toast.
+function cursorCard() {
+  const grid = h('div', { class: 'cursor-grid' });
+  function draw() {
+    clear(grid);
+    for (const c of CURSORS) {
+      const on = currentCursor() === c.id;
+      const tile = h('button', {
+        class: `cursor-tile ${on ? 'is-on' : ''}`,
+        title: t(c.key),
+        'aria-pressed': String(on),
+        onclick: () => { applyCursor(c.id); vibrate(6); draw(); },
+      },
+        h('span', { class: 'cursor-tile__pic' },
+          HAS_DESIGN(c.id)
+            ? h('img', { src: cursorPreview(c.id), alt: '', width: '40', height: '40', draggable: 'false' })
+            : h('span', { class: 'cursor-tile__native' }, icon('mouse'))),
+        h('span', { class: 'cursor-tile__t' }, t(c.key)));
+      grid.append(tile);
+    }
+  }
+  draw();
+  return h('div', { class: 'glass card set-card' },
+    h('h3', { class: 'set-card__t' }, icon('mouse'), t('cursorCardTitle')),
+    h('p', { class: 'small muted set-card__d' }, t('cursorCardD')),
+    grid);
 }
 
 // ---------- mood picker — twelve palettes, named by their color ----------
