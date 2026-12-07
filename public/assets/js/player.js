@@ -35,6 +35,10 @@ let errored = false;  // one honest error line per track
 let expanded = false; // the morph state
 let volBeforeMute = 1;
 
+// the paint loop's own cached handles — one lookup at build time, never a
+// querySelector per frame (the optimization round of v3.2.9)
+let refFill = null, refKnob = null, refTcur = null, refTdur = null, refHair = null;
+
 // ---------- helpers ----------
 const fmt = (s) => {
   if (!Number.isFinite(s) || s < 0) s = 0;
@@ -102,22 +106,23 @@ function paint(forceRepaint) {
   if (!el || !audio) return;
   const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
   const ratio = dragging ? dragRatio : dur ? Math.min(1, audio.currentTime / dur) : 0;
-  const fill = el.querySelector('.island__fill');
-  const knob = el.querySelector('.island__knob');
+  const fill = refFill ??= el.querySelector('.island__fill');
+  const knob = refKnob ??= el.querySelector('.island__knob');
   if (fill) fill.style.width = `${(ratio * 100).toFixed(2)}%`;
   if (knob) knob.style.insetInlineStart = `${(ratio * 100).toFixed(2)}%`;
-  const tEl = el.querySelector('.island__tcur');
-  const dEl = el.querySelector('.island__tdur');
+  const tEl = refTcur ??= el.querySelector('.island__tcur');
+  const dEl = refTdur ??= el.querySelector('.island__tdur');
   if (tEl) tEl.textContent = fmt(dragging ? ratio * dur : audio.currentTime);
   if (dEl) dEl.textContent = fmt(dur);
   // the mini pill's own one-line progress hair
-  const hair = el.querySelector('.island__hair i');
+  const hair = refHair ??= el.querySelector('.island__hair i');
   if (hair) hair.style.width = `${(ratio * 100).toFixed(2)}%`;
   if (forceRepaint) {
-    el.classList.toggle('is-playing', !!audio.src && !audio.paused && !audio.ended);
+    const playing = !!audio.src && !audio.paused && !audio.ended;
+    el.classList.toggle('is-playing', playing);
     // the two faces of the play button crossfade through the class — no
     // inline style wars, the icon can never lie about the sound again
-    el.querySelectorAll('[data-playface]').forEach((b) => b.classList.toggle('is-playing', !!audio.src && !audio.paused && !audio.ended));
+    el.querySelectorAll('[data-playface]').forEach((b) => b.classList.toggle('is-playing', playing));
     fillQueue();
   }
 }
@@ -188,6 +193,7 @@ function wireRail(rail) {
 // ---------- the island itself ----------
 function build() {
   el = h('div', { class: 'island', id: 'audio-island' });
+  refFill = refKnob = refTcur = refTdur = refHair = null;
 
   // — the mini face: disc, title, equalizer, close —
   const mini = h('button', { class: 'island__mini', 'aria-label': t('playerTitle'), 'aria-expanded': 'false' },
@@ -259,6 +265,15 @@ function build() {
 
   const queue = h('div', { class: 'island__queue' });
 
+  // v3.2.9 — the letter's own papers, one quiet strip: whose letter this
+  // sound rode in with, what it is called, when it landed. The owner asked
+  // for the details to name the email whose content plays — here they are,
+  // always on the expanded face, never a dead button to reach them.
+  const mailInfo = h('div', { class: 'island__mailinfo', hidden: 'true' },
+    h('div', { class: 'island__mirow' }, icon('mail'), h('span', { class: 'island__misubject' }, '')),
+    h('div', { class: 'island__mirow' }, icon('user'), h('span', { class: 'island__mifrom' }, '')),
+    h('div', { class: 'island__mirow' }, icon('clock'), h('span', { class: 'island__midate mono' }, '')));
+
   const expandedFace = h('div', { class: 'island__full' },
     h('div', { class: 'island__head' },
       h('div', { class: 'island__who' },
@@ -280,6 +295,7 @@ function build() {
       h('button', { class: 'island__step', title: t('nextTrack'), 'aria-label': t('nextTrack'), onclick: () => next(1) }, icon('step-fwd')),
       h('span', { class: 'island__spring' }),
       muteBtn, vol, speedBtn),
+    mailInfo,
     queue);
 
   el.append(mini, expandedFace);
@@ -351,6 +367,26 @@ export function playTrack(opts) {
   if (!el) build();
   el.classList.remove('is-err');
   el.querySelector('.island__errline')?.setAttribute('hidden', 'true');
+
+  // v3.2.9 — the letter's papers land with the track: subject, sender and
+  // the landing time, each on its own quiet line. No letter facts (a
+  // studio preview, a vault sound) — the strip stays away honestly.
+  const mi = el.querySelector('.island__mailinfo');
+  const m = opts?.mail ?? null;
+  if (mi) {
+    const hasMail = !!(m && (m.subject || m.from || m.date));
+    mi.hidden = !hasMail;
+    if (hasMail) {
+      const sEl = mi.querySelector('.island__misubject');
+      const fEl = mi.querySelector('.island__mifrom');
+      const dEl = mi.querySelector('.island__midate');
+      if (sEl) sEl.textContent = m.subject || t('notifNoSubject');
+      if (fEl) fEl.textContent = m.from || '';
+      if (dEl) dEl.textContent = m.date
+        ? new Date(m.date).toLocaleString(document.documentElement.lang === 'fa' ? 'fa-IR' : 'en-GB')
+        : '';
+    }
+  }
 
   // the names land on both faces at once
   for (const sel of ['.island__title', '.island__title2']) {

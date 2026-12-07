@@ -1,21 +1,23 @@
-// Cmail — Chrome notifications (v3.2.8).
-// The panel breathes every 20 s; when a letter lands while the user is
-// somewhere else, Chrome can now say so: a real system notification with
-// the sender and the subject, and a click on it brings THAT letter back
-// on screen (the service worker at /sw.js focuses the living window and
-// hands it the deep link, or opens a fresh one).
+// Cmail — Chrome notifications (v3.2.9 — every event speaks).
+// The rule the owner asked for, in one line: whatever lands in the bell
+// lands in Chrome too. A fresh letter, an expired temp inbox, a retention
+// sweep, a storage warning — the moment the poll sees it, the browser's
+// own notification goes up, with the sender/subject on it and the exact
+// page one tap away (the service worker at /sw.js focuses the living
+// window and hands it the deep link, or opens a fresh one).
 //
 // Honest by design: the toggle in Settings → Notifications is the only
 // thing that turns this on, the permission is requested from that very
 // tap (a prompt without a gesture is refused by every browser), a denied
 // permission is told as it is (with the way back through the browser's
 // own settings), and a browser without the API gets a plain word, not a
-// broken switch.
+// broken switch. If the service worker cannot register, the pipe does
+// not go dark: the plain Notification constructor takes over (v3.2.9).
 import { t } from './i18n.js';
 import { toast, vibrate } from './ui.js';
 
 const LS_KEY = 'cmail_notify';       // '1' = the user wants notifications
-const LS_BG = 'cmail_notify_bg';     // '1' = only when the panel is not in view (default)
+const LS_BG = 'cmail_notify_bg';     // '1' = quiet while the panel is in view (opt-in)
 
 let swReg = null;                    // the service worker registration
 let registering = null;              // one registration attempt, remembered
@@ -36,10 +38,12 @@ export function notifyEnabled() {
     && permissionState() === 'granted';
 }
 
-// notifications only when the panel itself cannot speak (hidden tab or a
-// different page open) — the inbox that is on screen announces with its
-// own island; a Chrome bubble on top of the very letter would be noise
-export function bgOnly() { return (localStorage.getItem(LS_BG) ?? '1') !== '0'; }
+// v3.2.9 — the default flipped: notifications are the point, so they fire
+// even while the panel stands in view (the owner asked for it in plain
+// words: «when notifications are on, every announcement arrives at once»).
+// This switch is now the polite opt-OUT: stay silent while the room the
+// user is already looking at announces with its own island.
+export function bgOnly() { return (localStorage.getItem(LS_BG) ?? '0') === '1'; }
 export function setBgOnly(v) { localStorage.setItem(LS_BG, v ? '1' : '0'); }
 
 // register the /sw.js service worker once — quietly, no prompt, no drama
@@ -89,50 +93,73 @@ export function disable() {
   localStorage.setItem(LS_KEY, '0');
 }
 
-// one gentle probe for the settings card: a notification that exists for a
-// moment and proves the pipe works end to end (permission, worker, chrome)
-export async function sendTestNotification() {
-  if (!notifyEnabled()) return false;
+// the one door every notification walks through (v3.2.9). The service
+// worker path first (it survives a buried tab and its click carries the
+// deep link); if the worker never registered, the plain constructor takes
+// over — a quieter pipe, but a working one. Never throws into the caller.
+async function fire({ title, body, url = '', tag = 'cmail-note', force = false, inView = false }) {
+  if (!notifyEnabled() || !title) return;
+  if (!force && bgOnly() && inView) return;
+  const opts = {
+    body: body || '',
+    icon: 'assets/img/favicon-192.png',
+    badge: 'assets/img/favicon-32.png',
+    tag,
+    renotify: true,
+    data: { url },
+  };
   const reg = await ensureServiceWorker();
-  if (!reg) return false;
-  try {
-    await reg.showNotification(t('notifTestTitle'), {
-      body: t('notifTestBody'),
-      icon: 'assets/img/favicon-192.png',
-      badge: 'assets/img/favicon-32.png',
-      tag: 'cmail-test',
-      data: { url: '#/mail' },
-    });
-    return true;
-  } catch {
-    // a registration that lost its worker still deserves the toast path
-    try {
-      new Notification(t('notifTestTitle'), { body: t('notifTestBody'), icon: 'assets/img/favicon-192.png' });
-      return true;
-    } catch { return false; }
+  if (reg) {
+    try { await reg.showNotification(title, opts); return; }
+    catch { /* a registration that lost its worker — fall through */ }
   }
+  try {
+    const n = new Notification(title, { body: opts.body, icon: opts.icon, tag: opts.tag, data: opts.data });
+    n.onclick = () => {
+      try { window.focus(); } catch { /* */ }
+      if (url) { try { location.hash = url; } catch { /* */ } }
+    };
+  } catch { /* the browser refused both paths — the bell still shows it */ }
 }
 
-// the arrival hook the keepalive calls: decides (wish + grant + visibility)
-// and hands Chrome the letter. Never throws into the poll loop.
+// the Settings card probe: one notification that exists for a moment and
+// proves the pipe works end to end (permission, worker, chrome)
+export async function sendTestNotification() {
+  if (!notifyEnabled()) return false;
+  await fire({
+    title: t('notifTestTitle'),
+    body: t('notifTestBody'),
+    url: '#/mail',
+    tag: 'cmail-test',
+    force: true,
+  });
+  return true;
+}
+
+// a letter landed (the keepalive's hook). The decision lives here: wish +
+// grant + the quiet switch — the poll loop never learns about any of it.
 export async function showMailNotification(mail, unreadCount = 0) {
   try {
-    if (!notifyEnabled() || !mail?.id) return;
+    if (!mail?.id) return;
     const inView = !document.hidden && String(location.hash || '').startsWith('#/mail');
-    if (bgOnly() && inView) return;
-    const reg = await ensureServiceWorker();
-    if (!reg) return;
     const who = mail.from_name || mail.from_addr || t('islandNewT');
     const n = Number(unreadCount) || 0;
-    await reg.showNotification(who, {
+    await fire({
+      title: who,
       body: (mail.subject || t('notifNoSubject')) + (n > 1 ? ` · ${n}` : ''),
-      icon: 'assets/img/favicon-192.png',
-      badge: 'assets/img/favicon-32.png',
+      url: `#/mail/m/${mail.id}`,
       tag: 'cmail-new-mail',
-      renotify: true,
-      data: { url: `#/mail/m/${mail.id}` },
+      inView,
     });
   } catch { /* a blocked worker must never break the poll */ }
+}
+
+// a bell moment reached the browser too (v3.2.9) — the bell's feed calls
+// this for every event it has not shown before. `force` rides along: bell
+// moments are announcements by nature, the quiet switch still applies.
+export async function notifyEvent({ title, body = '', url = '', tag = 'cmail-bell', inView = false }) {
+  try { await fire({ title, body, url, tag, inView }); }
+  catch { /* bookkeeping never becomes noise */ }
 }
 
 // the settings card wants the live truth even while it stays open

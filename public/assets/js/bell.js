@@ -1,4 +1,4 @@
-// Cmail — the admin bell (v3.2.9).
+// Cmail — the admin bell (v3.2.9 — every moment speaks twice).
 // A little glass bell at the top of the page, for the owner's eyes only.
 // The worker records the moments that matter (a letter landed, a temp
 // inbox was swept away, retention let old mail go, the disk hit its
@@ -7,18 +7,26 @@
 // leave, the whole feed can be cleared, all without touching the others.
 // A mail row walks to THAT letter in THAT mailbox — the reader switches
 // accounts by itself when the letter lives elsewhere.
-// One poll a minute, only while the panel breathes, never in a buried tab.
+// v3.2.9 — the bell no longer keeps its moments to itself: every NEW
+// unseen event walks straight into Chrome's own notifications too (the
+// owner's rule: «whatever reaches the system notifications reaches the
+// user as well»). One poll every 20 s while an admin session lives —
+// buried tab included; that is the whole point of a notification.
+
 import { api, state } from './api.js';
 import { t } from './i18n.js';
 import { h, clear, icon, timeAgo, vibrate } from './ui.js';
+import { notifyEnabled, notifyEvent } from './notify.js';
 
-let pollT = null;        // the 60 s heartbeat
+const KIND_ICON = { mail_in: 'mail', temp_expired: 'clock', retention: 'trash', storage: 'database' };
+
+let pollT = null;        // the 20 s heartbeat
 let data = null;         // the last /api/admin/bell payload
 let panelEl = null;      // the open panel
 let offDoc = null;       // the outside-click closer
 let fetching = false;    // one request at a time
-
-const KIND_ICON = { mail_in: 'mail', temp_expired: 'clock', retention: 'trash', storage: 'database' };
+let toldIds = null;      // the ids Chrome already said out loud (null = boot baseline)
+let lastTold = 0;        // the newest event id Chrome said, order-safe
 
 function isAdmin() { return !!state.user && state.user.role === 'admin'; }
 
@@ -49,20 +57,55 @@ export function stopBell() {
 
 function startPolling() {
   if (pollT) return;
-  pollT = setInterval(refreshBell, 60_000);
+  pollT = setInterval(refreshBell, 20_000);
   refreshBell();
 }
 
 async function refreshBell() {
-  if (document.hidden || !isAdmin()) return;
+  if (!isAdmin()) return;
   if (fetching) return;
   fetching = true;
   try {
     data = await api.get('/api/admin/bell');
     paint(document.getElementById('bell-btn'));
     if (panelEl?.isConnected) fillRows();
+    tellChrome();
   } catch { /* offline — the badge keeps yesterday's count */ }
   fetching = false;
+}
+
+// v3.2.9 — the bell speaks twice: every unseen event this poll has never
+// told Chrome about goes out as a real system notification, with the same
+// title, the same one-line story and the same jump the panel row uses.
+// The first fetch after boot is the baseline (a backlog is history, not
+// news); after that every fresh moment speaks, at most four at once so a
+// busy minute never becomes a wall of bubbles.
+function tellChrome() {
+  if (!notifyEnabled() || !data?.events?.length) return;
+  const events = data.events;
+  if (toldIds === null) {
+    toldIds = new Set(events.map((e) => e.id));
+    lastTold = events[0]?.created_at ?? 0;
+    return;
+  }
+  const inView = !document.hidden;
+  let said = 0;
+  for (const ev of events) {
+    if (ev.seen || toldIds.has(ev.id) || ev.created_at <= lastTold) continue;
+    if (said >= 4) break;
+    const d = describeEvent(ev);
+    toldIds.add(ev.id);
+    if (!d.jump) continue;
+    said++;
+    notifyEvent({
+      title: d.title,
+      body: d.sub,
+      url: d.jump,
+      tag: `cmail-bell-${ev.id}`,
+      inView,
+    });
+  }
+  if (events[0]?.created_at) lastTold = Math.max(lastTold, events[0].created_at);
 }
 
 function paint(btn) {
@@ -224,7 +267,9 @@ function fillRows() {
   for (const ev of events) list.append(bellRow(ev));
 }
 
-function bellRow(ev) {
+// one description shared by the panel row AND the Chrome notification —
+// the bell never says two different things about the same moment
+function describeEvent(ev) {
   const d = ev.data ?? {};
   let title = '';
   let sub = '';
@@ -267,6 +312,12 @@ function bellRow(ev) {
       sub = '';
       jump = '';
   }
+  return { title, sub, jump };
+}
+
+function bellRow(ev) {
+  const d = ev.data ?? {};
+  const { title, sub, jump } = describeEvent(ev);
   const row = h('div', { class: `bell-row ${ev.seen ? 'is-seen' : 'is-new'} ${ev.kind === 'storage' && d.type === 'full' ? 'is-warn' : ''}` });
   const main = h('button', {
     class: 'bell-row__main', title: jump ? t('bellOpen') : '',

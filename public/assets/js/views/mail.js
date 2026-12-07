@@ -1681,7 +1681,19 @@ async function drawReader(wrap, r) {
   // the player's subtitle — whose letter this sound rode in with.
   // v3.2.5 — both module states only advance while the letter is really on
   // screen: a stale reader could hand the player another letter's queue
-  if (wrap.isConnected) lastReaderPeer = (em.from_name || em.from_addr || '').slice(0, 40);
+  if (wrap.isConnected) {
+    lastReaderPeer = (em.from_name || em.from_addr || '').slice(0, 40);
+    // v3.2.9 — and the player's details strip now carries the letter's own
+    // papers: who wrote it, what it is called, when it landed. The owner
+    // asked the details to name the email whose content plays.
+    lastReaderMail = {
+      from: em.direction === 'out'
+        ? `${t('detailsTo')} ${em.to_addr || ''}`.trim()
+        : (em.from_name ? `${em.from_name} · ${em.from_addr || ''}` : (em.from_addr || '')),
+      subject: em.subject || '',
+      date: em.received_at ?? null,
+    };
+  }
 
   // ----- top bar: back · older/newer · star · delete -----
   let navIds = null;
@@ -2044,7 +2056,7 @@ function buildAttArea(atts) {
       h('span', { class: `att-card__glyph att-card__glyph--${kind}` }, icon(glyph)),
       h('span', { class: 'att-card__meta' }, h('b', {}, name), h('span', { class: 'faint small' }, fmtBytes(a.size ?? 0))));
     if (kind === 'audio') {
-      card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('playerTitle'), 'aria-label': t('playerTitle'), onclick: () => playTrack({ url: attUrl(a, 'inline'), dl: attUrl(a, 'attach'), title: name, subtitle: emPeerLabel(), list: lastPlaylist, index: lastPlaylist.findIndex((x) => x.url === attUrl(a, 'inline')) }) }, icon('play')));
+      card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('playerTitle'), 'aria-label': t('playerTitle'), onclick: () => playTrack({ url: attUrl(a, 'inline'), dl: attUrl(a, 'attach'), title: name, subtitle: emPeerLabel(), mail: lastReaderMail, list: lastPlaylist, index: lastPlaylist.findIndex((x) => x.url === attUrl(a, 'inline')) }) }, icon('play')));
     } else if (kind === 'pdf' || kind === 'text') {
       card.append(h('button', { class: 'att-card__act att-card__act--go', title: t('attOpen'), 'aria-label': t('attOpen'), onclick: () => openFileViewer(a, kind) }, icon('eye')));
     }
@@ -2060,6 +2072,8 @@ function buildAttArea(atts) {
 // the peer label under the player's title — whose letter this sound came in with
 let lastReaderPeer = '';
 function emPeerLabel() { return lastReaderPeer; }
+// v3.2.9 — the reader's letter facts for the player's details strip
+let lastReaderMail = null;
 // the letter's audio playlist (v3.2.3) — the player's next/prev walks it;
 // drawReader fills it in, the studio's play keys hand it to the player
 let lastPlaylist = [];

@@ -4294,6 +4294,20 @@ button.att-card { cursor: pointer; color: var(--fg); }
 }
 .island__speed:hover { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 40%, transparent); }
 
+/* — v3.2.9 — the letter's papers: subject, sender, landing time — */
+.island__mailinfo {
+  margin: 0 10px 8px; padding: 8px 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border: 1px solid var(--stroke);
+  display: grid; gap: 5px;
+}
+.island__mirow { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; }
+.island__mirow .icn { flex: none; width: 12px; height: 12px; color: var(--acc); opacity: .85; }
+.island__mirow span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: inherit; }
+.island__misubject { font-weight: 750; color: var(--fg); }
+.island__mifrom, .island__midate { color: var(--muted); font-size: 10.5px; }
+
 /* — the queue — */
 .island__queue { max-height: 168px; overflow: auto; padding: 0 8px 10px;
   border-top: 1px solid var(--stroke); margin-top: 2px; }
@@ -4572,26 +4586,81 @@ html[data-accent='sand']   { --acc-l: #e3c79a; --acc-d: #a8813f; --acc-ink: #2a1
 .chip.is-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 42%, var(--stroke)); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .chip.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 42%, var(--stroke)); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
-/* ---------- the cursor wardrobe ---------- */
-html[data-cursor]:not([data-cursor="default"]),
-html[data-cursor]:not([data-cursor="default"]) * { cursor: var(--cur-main, auto) !important; }
-html[data-cursor]:not([data-cursor="default"]) a,
-html[data-cursor]:not([data-cursor="default"]) button,
-html[data-cursor]:not([data-cursor="default"]) [role="button"],
-html[data-cursor]:not([data-cursor="default"]) [role="slider"],
-html[data-cursor]:not([data-cursor="default"]) [role="tab"],
-html[data-cursor]:not([data-cursor="default"]) select,
-html[data-cursor]:not([data-cursor="default"]) summary,
-html[data-cursor]:not([data-cursor="default"]) label,
-html[data-cursor]:not([data-cursor="default"]) input[type="checkbox"],
-html[data-cursor]:not([data-cursor="default"]) input[type="radio"],
-html[data-cursor]:not([data-cursor="default"]) input[type="range"],
-html[data-cursor]:not([data-cursor="default"]) input[type="submit"],
-html[data-cursor]:not([data-cursor="default"]) .chip { cursor: var(--cur-hand, pointer) !important; }
-/* the I-beam stays native where writing happens — pretty never costs usability */
-html[data-cursor]:not([data-cursor="default"]) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="submit"]),
-html[data-cursor]:not([data-cursor="default"]) textarea,
-html[data-cursor]:not([data-cursor="default"]) [contenteditable="true"] { cursor: text !important; }
+/* ---------- v3.2.9 — the cursor wardrobe: the pointer itself is drawn ----------
+   One follower element rides the pointer (a rAF-coalesced transform, nothing
+   else moves), the native arrow steps aside, and every state is a CSS
+   animation every engine can play: the design breathes at rest, a halo rises
+   over everything one can press, a burst ring flies while the button is
+   down, an orbiting spark rides along while a request is in flight. The
+   I-beam stays native where writing happens — pretty never costs usability. */
+html.cur-fx-on,
+html.cur-fx-on * { cursor: none !important; }
+html.cur-fx-on input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="submit"]),
+html.cur-fx-on textarea,
+html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
+
+.cur-fx {
+  position: fixed; top: 0; left: 0; z-index: 9999;
+  pointer-events: none; opacity: 0;
+  transition: opacity .18s var(--ease);
+  will-change: transform;
+}
+.cur-fx.is-in { opacity: 1; }
+.cur-fx.is-text { opacity: 0; }
+
+/* the design itself — a glass bead that carries the glyph and breathes */
+.cur-fx__dot {
+  position: absolute; top: 0; left: 0; width: 26px; height: 26px;
+  margin: -13px 0 0 -13px; border-radius: 50%;
+  display: grid; place-items: center;
+  color: var(--cur-c, var(--acc));
+  background: color-mix(in srgb, var(--cur-c, var(--acc)) 24%, rgba(255, 255, 255, .09));
+  border: 1px solid color-mix(in srgb, var(--cur-c, var(--acc)) 55%, transparent);
+  box-shadow: 0 2px 14px -2px color-mix(in srgb, var(--cur-c, var(--acc)) 65%, transparent),
+    inset 0 0 0 1px rgba(255, 255, 255, .07);
+  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  transition: transform .16s var(--ease);
+  animation: curBreathe 2.6s ease-in-out infinite;
+}
+.cur-fx__dot svg { width: 13px; height: 13px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
+@keyframes curBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+
+/* the halo — over everything one can press */
+.cur-fx__halo {
+  position: absolute; top: 0; left: 0; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--cur-c, var(--acc)) 55%, transparent);
+  opacity: 0; transform: scale(.5);
+  transition: opacity .18s var(--ease), transform .24s cubic-bezier(.2, 1.2, .4, 1);
+}
+.cur-fx.is-hand .cur-fx__halo { opacity: 1; transform: scale(1); }
+.cur-fx.is-hand .cur-fx__dot { transform: scale(.84); }
+
+/* the burst — while the button is down (the ring flies once per press) */
+.cur-fx__burst {
+  position: absolute; top: 0; left: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  border-radius: 50%; border: 2px solid color-mix(in srgb, var(--cur-c, var(--acc)) 70%, transparent);
+  opacity: 0;
+}
+.cur-fx.is-press .cur-fx__dot { transform: scale(.7); transition-duration: .08s; }
+
+/* the spark — while a request is in flight, one orbiting companion */
+.cur-fx__spark {
+  position: absolute; top: 0; left: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  opacity: 0; transition: opacity .2s var(--ease);
+  animation: curOrbit 1.05s linear infinite;
+}
+.cur-fx__spark::before {
+  content: ''; position: absolute; top: 0; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  border-radius: 50%; background: var(--cur-c, var(--acc));
+  box-shadow: 0 0 8px 1px color-mix(in srgb, var(--cur-c, var(--acc)) 80%, transparent);
+}
+.cur-fx.is-busy .cur-fx__spark { opacity: 1; }
+.cur-fx.is-busy .cur-fx__dot { animation-duration: 1.1s; }
+@keyframes curOrbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .cur-fx__dot, .cur-fx__spark { animation: none; }
+}
 
 .cursor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin-top: 12px; }
 .cursor-tile {
@@ -4830,12 +4899,3 @@ html[data-cursor]:not([data-cursor="default"]) [contenteditable="true"] { cursor
 .share-addrperm__name .icn { width: 13px; height: 13px; color: var(--acc); flex: none; }
 .chip--sm { font-size: 10.5px; padding: 3px 9px; }
 
-/* ---------- v3.2.9 — the cursor wardrobe's live states ----------
-   busy: while any request is in flight the pointer wears the orbiting spark;
-   press: while the button is down, the burst. They stack above the base
-   faces, still ruled by the same html[data-cursor] switch, so the choice
-   holds itself everywhere the app paints. */
-html[data-cursor-busy='1'][data-cursor]:not([data-cursor='default']),
-html[data-cursor-busy='1'][data-cursor]:not([data-cursor='default']) * { cursor: var(--cur-busy, auto) !important; }
-html[data-cursor-press='1'][data-cursor]:not([data-cursor='default']),
-html[data-cursor-press='1'][data-cursor]:not([data-cursor='default']) * { cursor: var(--cur-press, auto) !important; }

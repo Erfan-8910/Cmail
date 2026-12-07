@@ -1,6 +1,8 @@
 # Cmail v3.2.9 — Audit (Phase A)
 
 Baseline: main = c1ec598 `release: v3.2.8`, tree clean, tag v3.2.8 → c1ec598.
+Round two (this session): main = 70041c9 `release: v3.2.9`, tag v3.2.9 → 70041c9 —
+first-release follow-up audit below, §4.
 
 ## 1. Reported bugs — root causes found
 
@@ -90,3 +92,53 @@ progress.
 - C (layout): snow page, Dynamic Island CSS, cursor states, drawer fix, copy fix.
 - D (features): per-mailbox perms, bell management, player rebuild, manual cron.
 - E (release): version sync, README ×2, CHANGELOG, badge, commit + tag + release.
+
+## 4. Round two — the owner's field report, re-audited on the shipped release
+
+The first v3.2.9 cut was published but never deployed (production served
+3.2.8.l4m79m — the whole round below rode on stale UI). Re-audit on the
+shipped code found four more real defects; all fixed in this round.
+
+### 4.1 The bell never told Chrome anything
+`notify.js` fired exactly one hook — `showMailNotification`, new mail only,
+and `bgOnly()` **defaulted on**, silencing the notification precisely when
+the user was looking at the inbox (the exact report: the letter lands, no
+notification). The bell's events (mail_in, temp_expired, retention, storage)
+had no browser path at all. Fixes: `bgOnly` default flipped to off (always
+notify; the switch is now an opt-out), a general `notifyEvent()` door added,
+and `bell.js` diffs every 20 s poll (was 60 s, and skipped hidden tabs
+entirely) — every new unseen event walks into Chrome with the same title,
+story and jump its panel row uses (baseline on first fetch, ≤4 per batch,
+freshness-guarded). A failed SW registration no longer kills the pipe: the
+plain `Notification` constructor takes over.
+
+### 4.2 The cursor wardrobe could not move — by physics, not by bug
+Chrome plays exactly one frame of any image cursor (APNG included) — the
+APNG set from round one sat still everywhere it mattered. The pointer is
+drawn by the app now (`cursors.js` rebuilt): one follower element rides the
+pointer via a rAF-coalesced transform, `cursor: none` on the document (the
+I-beam stays native in text fields, the follower steps aside there), and
+every state is CSS/WAAPI animation — breathe at rest, halo over pressable
+things, press burst, orbiting busy spark wired to `cmail:busy`. Touch
+screens and `prefers-reduced-motion` are honored; the 24 cursor PNGs left
+the bundle.
+
+### 4.3 The island never said whose letter it was playing
+`playTrack()` carried only the filename and a peer label. The reader now
+hands over the letter's own papers (`direction`, `subject`, `received_at`,
+peer) and the expanded face shows them on a quiet strip — subject, sender,
+landing time. Also the round's optimization: the paint loop's DOM handles
+are cached at build time (no `querySelector` per frame).
+
+### 4.4 The two dead detail buttons were v3.2.8 ghosts
+The report («the player has two detail buttons, neither opens») matches the
+v3.2.8 `cmplayer` exactly — `cmplayer__expand` + `cmplayer__opener`. That
+player no longer exists in v3.2.9; the island's expand path was verified
+end to end (mini tap → `.is-open` → `grid-template-rows 0fr → 1fr`, chevron
+collapses, Escape collapses then closes). The deploy gap was the real bug.
+
+### 4.5 Sync found and fixed
+`package-lock.json` still said 3.2.8; both READMEs still pointed the
+download section and the zip-mirror paragraph at v3.2.8 assets, and the
+fa/en bullet copy described the dead APNG approach. All updated; the
+release notes and assets are refreshed to the rebuilt worker.
