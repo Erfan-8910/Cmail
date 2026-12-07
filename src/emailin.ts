@@ -225,6 +225,10 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env): P
     name: fromName,
     subject,
     addr: to,
+    // v3.2.9 — the bell's rows can now walk to the exact mailbox the letter
+    // landed in, not just name it (0018's jump + the reader's cross-account
+    // switch both read this)
+    address_id: addr.id,
   });
 
   // auto-file: the account's folders may carry sender rules (comma-separated

@@ -4,6 +4,89 @@ Every release of Cmail, newest first. The human stories live in
 [README.md](README.md#whats-new-in-328) and [README.fa.md](README.fa.md);
 this file is the ledger.
 
+## 3.2.9 — 2026-12-07
+
+**The island learns manners, the winter gets its page, and access gets finer.**
+The response release: the player rebuilt from zero as a real Dynamic Island,
+the suspended share turned into a blue winter page that lands the second
+suspension happens, per-mailbox permission sets, a bell with row hands,
+animated cursors, and Chrome notifications that actually arrive.
+
+### The player, rebuilt (the Dynamic Island)
+- `player.js` from zero: one compact pill under the top bar that morphs with
+  a spring into the full player — no more nine buttons fighting for one line
+- the play/pause faces crossfade through a class — the icon cannot lie about
+  the sound; buffering spins on the disc; errors say their line
+- seek is commit-on-release with a live preview (the stream moves exactly
+  once), the paint loop is one rAF clock that stops when nothing needs
+  painting, object URLs revoke the moment a track leaves
+- queue, volume with mute memory, speed cycling, Media Session, Escape-first
+  exits, and the download riding the honest pipeline as a real button
+- CSS: the `.cmplayer/.cmx` block retires; `.island` takes the stage (the
+  aurora, the morph, the phones' sizes, reduced-motion respected)
+
+### Suspension: the winter page, live
+- `shareFrozen` rebuilt: a full blue stage, 34 independent snow flakes (own
+  size/drift/sway), a turning snowflake sigil, and the remaining time pinned
+  at the top — a live countdown, or the frozen clock's constant
+- the keepalive listens to `/me`'s `suspended` flag and every
+  `403 suspended_share` raises the page the same second (no refresh); the
+  page melts back on unsuspend (`shareUnfrozen` + toast)
+- tests: the live-suspension contract in the v3.2.9 suite + visual smoke
+
+### The finer hand — per-mailbox permissions (0017)
+- `share_addresses.perms` (nullable = inherit); `shareCan(u, perm, addrId)`
+  resolves the mailbox set first, the credential-wide set as the floor
+- endpoints obey the mailbox they serve: PATCH star/archive, DELETE (with
+  perm-before-existence kept for foreign ids), bulk (fail-closed across the
+  mailboxes a selection touches), read-all, notes, folders, compose
+- share CRUD: per-mailbox sets at create and edit; `address_perms` in the
+  list payload; carried overrides survive mailbox-set rewrites
+- the share editor wears the per-mailbox matrix (inherit + six chips per
+  mailbox); the login response carries `addr_perms` so the shell paints the
+  guest's powers without a second round trip
+
+### The bell, row by row (0018)
+- `events.seen` + graceful degradation for pre-0018 databases
+- `POST /admin/bell/:id/seen`, `DELETE /admin/bell/:id`, `DELETE /admin/bell`
+  (clear all) — the unseen badge counts per row; the legacy time-based count
+  stays as the fallback
+- `bell.js`: per-row mark-read + delete, clear-all in the head, unseen rows
+  wear a dot, seen rows dim; a mail row jumps to `#/mail/m/<id>` and the
+  reader now SWITCHES to the letter's mailbox instead of bouncing to #/mail
+- `mail_in` events carry `address_id` (the deterministic deep link)
+
+### The cursor wardrobe moves
+- `scripts/gen_cursors.py` draws every face frame-by-frame at 3x and ships
+  32px APNGs (24 files: main/hand/busy/press × six designs)
+- `cursors.js` v2: the four faces ride `--cur-main/--cur-hand/--cur-busy/
+  --cur-press`; busy rides the shell's request counter (`cmail:busy`), press
+  rides pointerdown/up; `pointer: fine` gates the whole thing; the choice
+  holds itself across the app (the `html[data-cursor]` rules)
+
+### Chrome notifications actually arrive
+- the keepalive no longer dies when the tab hides: a buried tab polls at
+  45 s and the letter it finds becomes a system notification
+- any unread growth fires (0 → 1 included) — the first letter of a session
+  was silently dropped before
+
+### The health panel's manual run
+- `POST /api/admin/maintenance/run` (admin-gated) executes
+  `scheduledCleanup` verbatim: temp sweep, retention, sessions, expired
+  shares, the fuel gauge, the heartbeat re-stamp
+- the `cron_dead` warning and the background card both carry **Run now**
+
+### Phone + copy
+- the mail drawer owns the phone screen: `body:has(.mail.show-sidebar)` puts
+  the pill bar, tabbar, island and floating chips aside (opacity 0, no taps)
+- the notifications section no longer describes the mouse cursor (which
+  lives in Appearance) — fa + en copy corrected
+
+Tested: `tsc` clean; i18n 1051/1051; security matrix 113/113; v3.2 22/22;
+v3.2.2 29/29; v3.2.3 14/14; v3.2.5 47/47; v3.2.6 22/22; v3.2.8 28/28; the new
+v3.2.9 suite 48/48; a 27-check visual smoke on a real browser (island
+rise/morph/seek/close, snow page, drawer ownership, cursor faces).
+
 ## 3.2.8 — 2026-12-07
 
 **Chrome speaks, the bell rings, and every player gets new clothes.** The

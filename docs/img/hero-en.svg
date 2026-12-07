@@ -84,6 +84,6 @@
     <circle cx="88" cy="324" r="4.5" fill="#9be3b4">
       <animate attributeName="opacity" values="1;0.35;1" dur="2.6s" repeatCount="indefinite"/>
     </circle>
-    <text x="106" y="329" font-family="Segoe UI, system-ui, sans-serif" font-size="14.5" font-weight="600" fill="#cfe0d4" text-anchor="start">v3.2.8 — Chrome notifications · the system bell · the cursor wardrobe</text>
+    <text x="106" y="329" font-family="Segoe UI, system-ui, sans-serif" font-size="14.5" font-weight="600" fill="#cfe0d4" text-anchor="start">v3.2.9 — the Dynamic Island player · live suspension · per-mailbox access</text>
   </g>
 </svg>

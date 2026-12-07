@@ -1,10 +1,12 @@
-// Cmail — the admin bell (v3.2.8).
+// Cmail — the admin bell (v3.2.9).
 // A little glass bell at the top of the page, for the owner's eyes only.
 // The worker records the moments that matter (a letter landed, a temp
-// inbox was swept away, retention let old mail go, the auto-clean freed
-// room or the disk hit its ceiling); the bell wears the count of the ones
-// the admin has not seen yet, and its panel tells each one in a human
-// sentence — with a click that walks to the very place it talks about.
+// inbox was swept away, retention let old mail go, the disk hit its
+// ceiling); the bell wears the count of the ones the admin has not taken
+// in yet — per row now (0018): one line can be marked read, one line can
+// leave, the whole feed can be cleared, all without touching the others.
+// A mail row walks to THAT letter in THAT mailbox — the reader switches
+// accounts by itself when the letter lives elsewhere.
 // One poll a minute, only while the panel breathes, never in a buried tab.
 import { api, state } from './api.js';
 import { t } from './i18n.js';
@@ -73,14 +75,25 @@ function paint(btn) {
   btn.classList.toggle('has-news', n > 0);
 }
 
+function paintAll() {
+  paint(document.getElementById('bell-btn'));
+  if (panelEl?.isConnected) fillRows();
+}
+
 // ---------- the panel ----------
 function openPanel(btn) {
   closePanel();
   panelEl = h('div', { class: 'bell-panel', role: 'dialog', 'aria-label': t('bellTitle') });
 
+  // v3.2.9 — the head now carries the whole management kit: mark everything
+  // read, clear the whole feed. The rows carry their own pair (one read, one
+  // delete). Opening the panel no longer silently reads everything — the
+  // admin decides what counts as taken in, that is the point of a log.
   const head = h('div', { class: 'bell-panel__head' },
     h('b', {}, t('bellTitle')),
-    h('button', { class: 'btn btn--sm btn--ghost', onclick: markSeen }, icon('check'), t('bellMarkSeen')));
+    h('span', { class: 'bell-panel__tools' },
+      h('button', { class: 'btn btn--sm btn--ghost', title: t('bellMarkSeen'), onclick: markSeen }, icon('check'), t('bellMarkSeen')),
+      h('button', { class: 'btn btn--sm btn--ghost bell-panel__clear', title: t('bellClearAll'), onclick: clearAll }, icon('trash'), t('bellClearAll'))));
   panelEl.append(head);
 
   // the live gauges: the disk's fuel gauge and the two heartbeats
@@ -117,9 +130,6 @@ function openPanel(btn) {
   offDoc = off;
   setTimeout(() => document.addEventListener('click', off), 0);
   window.addEventListener('resize', closePanel, { once: true });
-
-  // the panel is on stage: everything it shows counts as seen
-  markSeen();
 }
 
 function closePanel() {
@@ -131,9 +141,55 @@ function closePanel() {
   window.removeEventListener('resize', closePanel);
 }
 
+// everything before NOW counts as seen — the badge rests
 async function markSeen() {
-  paint(document.getElementById('bell-btn'));
-  try { await api.post('/api/admin/bell/seen'); if (data) data.unseen = 0; } catch { /* offline — retry on the next poll */ }
+  vibrate(6);
+  paintAll();
+  try {
+    await api.post('/api/admin/bell/seen');
+    if (data) {
+      data.unseen = 0;
+      for (const e of data.events ?? []) e.seen = true;
+    }
+    paintAll();
+  } catch { /* offline — retry on the next poll */ }
+}
+
+// the whole feed leaves — a fresh page for a fresh mind
+async function clearAll() {
+  vibrate(8);
+  try {
+    await api.del('/api/admin/bell');
+    if (data) { data.unseen = 0; data.events = []; }
+    paintAll();
+  } catch { /* offline — retry on the next poll */ }
+}
+
+// one row is taken in
+async function markOne(id) {
+  vibrate(5);
+  try {
+    const r = await api.post(`/api/admin/bell/${encodeURIComponent(id)}/seen`);
+    if (data) {
+      data.unseen = typeof r?.unseen === 'number' ? r.unseen : Math.max(0, (data.unseen ?? 1) - 1);
+      const row = (data.events ?? []).find((e) => e.id === id);
+      if (row) row.seen = true;
+    }
+    paintAll();
+  } catch { /* offline — retry on the next poll */ }
+}
+
+// one row leaves the log
+async function removeOne(id) {
+  vibrate(8);
+  try {
+    const r = await api.del(`/api/admin/bell/${encodeURIComponent(id)}`);
+    if (data) {
+      data.events = (data.events ?? []).filter((e) => e.id !== id);
+      data.unseen = typeof r?.unseen === 'number' ? r.unseen : data.unseen ?? 0;
+    }
+    paintAll();
+  } catch { /* offline — retry on the next poll */ }
 }
 
 function fillGauges(gauges) {
@@ -165,10 +221,7 @@ function fillRows() {
     list.append(h('div', { class: 'bell-panel__empty' }, icon('bell'), h('span', {}, t('bellEmpty'))));
     return;
   }
-  for (const ev of events) {
-    const row = bellRow(ev);
-    list.append(row);
-  }
+  for (const ev of events) list.append(bellRow(ev));
 }
 
 function bellRow(ev) {
@@ -181,6 +234,9 @@ function bellRow(ev) {
       title = t('evMailIn');
       const who = d.name || d.from || '';
       sub = `${who} — ${d.subject ?? ''} · ${d.addr ?? ''}`.trim();
+      // v3.2.9 — the walk is exact: the letter's own page, and the reader
+      // switches to the letter's own mailbox when the panel is standing in
+      // another one (the event even carries the address id since 3.2.9)
       jump = d.id ? `#/mail/m/${d.id}` : '#/mail';
       break;
     }
@@ -211,12 +267,30 @@ function bellRow(ev) {
       sub = '';
       jump = '';
   }
-  const row = h('button', { class: `bell-row ${ev.kind === 'storage' && d.type === 'full' ? 'is-warn' : ''}` },
+  const row = h('div', { class: `bell-row ${ev.seen ? 'is-seen' : 'is-new'} ${ev.kind === 'storage' && d.type === 'full' ? 'is-warn' : ''}` });
+  const main = h('button', {
+    class: 'bell-row__main', title: jump ? t('bellOpen') : '',
+  },
     h('span', { class: 'bell-row__icn' }, icon(KIND_ICON[ev.kind] ?? 'info')),
     h('span', { class: 'bell-row__body' },
       h('span', { class: 'bell-row__t' }, title),
       sub ? h('span', { class: 'bell-row__s' }, sub) : ''),
     h('span', { class: 'bell-row__at mono' }, timeAgo(ev.at, t)));
-  if (jump) row.addEventListener('click', () => { closePanel(); location.hash = jump; });
+  if (jump) main.addEventListener('click', () => { closePanel(); location.hash = jump; });
+  else main.addEventListener('click', () => closePanel());
+  row.append(main);
+  // the row's own management pair — the finer hand, one line at a time
+  const tools = h('span', { class: 'bell-row__tools' });
+  if (!ev.seen) {
+    tools.append(h('button', {
+      class: 'bell-row__tool', title: t('bellRowSeen'), 'aria-label': t('bellRowSeen'),
+      onclick: (e) => { e.stopPropagation(); markOne(ev.id); },
+    }, icon('check')));
+  }
+  tools.append(h('button', {
+    class: 'bell-row__tool bell-row__tool--del', title: t('bellRowDelete'), 'aria-label': t('bellRowDelete'),
+    onclick: (e) => { e.stopPropagation(); removeOne(ev.id); },
+  }, icon('trash')));
+  row.append(tools);
   return row;
 }

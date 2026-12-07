@@ -10,7 +10,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 // fallback (3.0.0) no matter what actually shipped. Now the build itself
 // tells the truth.
 declare const __CM_BUILD_VERSION__: string;
-const BUILT_VERSION: string = typeof __CM_BUILD_VERSION__ === 'string' ? __CM_BUILD_VERSION__ : '3.2.8';
+const BUILT_VERSION: string = typeof __CM_BUILD_VERSION__ === 'string' ? __CM_BUILD_VERSION__ : '3.2.9';
 
 // the honest version: the env var wins when the deployment pipeline set it,
 // the build-time stamp answers everywhere else (dashboard paste, wrangler
@@ -41,6 +41,10 @@ export type ShareInfo = {
   addresses: string[];
   owner_id: string;
   perms: string[];
+  // 0017 — per-mailbox permission sets; a mailbox missing from the map (or
+  // absent entirely) inherits `perms`. Only endpoints that know the mailbox
+  // they serve consult this; the credential-wide set stays the fallback.
+  addr_perms?: Record<string, string[]>;
   max_devices: number;
   note: string | null;
   expires_at: number | null;

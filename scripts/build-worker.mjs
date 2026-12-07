@@ -206,6 +206,8 @@ for (const m of [
   'migrations/0011_share_control.sql',
   'migrations/0012_share_columns.sql',
   'migrations/0014_attachment_chunks.sql',
+  'migrations/0017_share_addr_perms.sql',
+  'migrations/0018_events_seen.sql',
 ]) {
   let sql;
   try { sql = readFileSync(join(ROOT, m), 'utf8'); } catch { continue; }

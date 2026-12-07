@@ -77,7 +77,25 @@ function issueBanners(health) {
       out.push({
         code: is.code, severity: 'warn',
         title: t('alertCron'), desc: t('alertCronDesc'),
-        actions: [{ label: t('health'), icon: 'zap', fn: () => { location.hash = '#/settings'; } }],
+        actions: [
+          { label: t('health'), icon: 'zap', fn: () => { location.hash = '#/settings'; } },
+          // v3.2.9 — the warning carries its own answer: one press runs the
+          // whole hourly sweep by hand — expired temp inboxes swept,
+          // retention applied, stale sessions and dead shares removed — and
+          // the fresh heartbeat retires the banner on the next check
+          {
+            label: t('alertRunNow'), icon: 'refresh', primary: true,
+            fn: async (btn) => {
+              btn.disabled = true;
+              try {
+                await api.post('/api/admin/maintenance/run');
+                toast(t('alertRanNow'), 'ok');
+                invalidateHealth();
+                await renderInto(document.getElementById('sysalert'), true);
+              } catch (e) { toast(errText(e), 'err'); btn.disabled = false; }
+            },
+          },
+        ],
       });
     }
     if (is.code === 'mail_stalled') {
@@ -307,6 +325,18 @@ export async function healthPane() {
 
     // ----- background card -----
     const cr = health.cron ?? {};
+    // v3.2.9 — the deep report answers too: a dead or stale cron can be run
+    // by hand from the very card that names it
+    const runBtn = h('button', { class: 'btn btn--sm mt-1', onclick: async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await api.post('/api/admin/maintenance/run');
+        toast(t('alertRanNow'), 'ok');
+        invalidateHealth();
+        await renderInto(document.getElementById('sysalert'), true);
+      } catch (err) { toast(errText(err), 'err'); btn.disabled = false; }
+    } }, icon('refresh'), t('alertRunNow'));
     grid.append(h('div', { class: 'glass card' },
       h('h3', { style: { margin: '0 0 10px', fontSize: '15px' } }, icon('clock'), ' ', t('healthCardBg')),
       kv(t('healthCronLast'),
@@ -314,6 +344,7 @@ export async function healthPane() {
           ? h('span', {}, timeAgo(cr.last_run, t), cr.dead ? h('span', { class: 'chip chip--warn', style: { marginInlineStart: '8px' } }, t('healthCronDead')) : '')
           : chip(t('healthCronNever'), false)),
       cr.dead ? h('p', { class: 'small muted', style: { margin: '8px 0 0' } }, t('healthCronDeadHint')) : '',
+      runBtn,
     ));
 
     // ----- mail flow card -----

@@ -228,6 +228,29 @@ export const dict = {
     // v3.2.6 — the player window and the honest download pipeline
     playerExpand: 'باز کردن پنجره پخش',
     playerCollapse: 'جمع کردن پنجره پخش',
+    // v3.2.9 — the audio island
+    playerTrack: 'قطعه',
+    seek: 'جای‌گاه پخش',
+    playPause: 'پخش / توقف',
+    playerErr: 'پخش این قطعه ممکن نشد',
+    prevTrack: 'قطعهٔ قبلی',
+    nextTrack: 'قطعهٔ بعدی',
+    playerMute: 'بی‌صدا',
+    playerSpeed: 'سرعت پخش',
+    // v3.2.9 — the bell's row manners
+    bellClearAll: 'پاک کردن همه',
+    bellRowSeen: 'علامت‌گذاری به‌عنوان خوانده‌شده',
+    bellRowDelete: 'حذف این اعلان',
+    bellOpen: 'رفتن به مورد گزارش‌شده',
+    // v3.2.9 — suspension in real time
+    shareUnfrozenToast: 'اشتراک از حالت تعلیق درآمد — ادامه می‌دهیم.',
+    // v3.2.9 — the cron's manual run
+    alertRunNow: 'اجرای دستی',
+    alertRanNow: 'پاک‌سازی دستی انجام شد؛ اعلان‌های منقضی حذف شدند.',
+    // v3.2.9 — the finer hand: per-mailbox permissions
+    shareAddrPerm: 'دسترسی هر صندوق',
+    shareAddrPermHint: 'برای هر صندوق می‌توانید دسترسی جدا بسازید؛ «ارث» یعنی همان دسترسی کلی اشتراک. وقتی دسترسی جدا می‌سازید، «خواندن» همیشه روشن می‌ماند.',
+    sharePermInherit: 'ارث',
     playerQueue: 'صف پخش این نامه',
     // v3.2.8 — the loop key, the Chrome notifications, the admin bell and
     // the cursor wardrobe all speak from here
@@ -245,7 +268,7 @@ export const dict = {
     evStorageCleanup: 'حافظه آزاد شد',
     evStorageFull: 'حافظه تقریباً پر است',
     notifTab: 'اعلان‌ها',
-    stDesc_notifications: 'اعلان کروم برای نامهٔ تازه، زنگولهٔ سیستم و شکل نشانگر موس',
+    stDesc_notifications: 'اعلان کروم برای نامهٔ تازه و زنگولهٔ سیستم',
     notifCardTitle: 'اعلان‌های مرورگر',
     notifCardD: 'وقتی نامه‌ای می‌رسد و پنل جلوی چشم نیست، کروم خودش خبر می‌دهد؛ با یک لمس روی اعلان، همان نامه باز می‌شود.',
     notifToggleT: 'اعلان نامهٔ تازه',
@@ -272,7 +295,7 @@ export const dict = {
     notifDeniedToast: 'مجوز اعلان رد شد — از تنظیمات مرورگر می‌توانید بدهید',
     notifNoSubject: 'بدون موضوع',
     cursorCardTitle: 'نشانگر موس',
-    cursorCardD: 'به نشانگر هم شکل بده — یکی از این طرح‌ها را انتخاب کن، همان لحظه عوض می‌شود.',
+        cursorCardD: 'طرح‌های زنده و متحرک: شکل اصلی همه‌جا زنده است، روی دکمه‌ها حلقه می‌گیرد، هنگام کارکردن برنامه جعبه‌گردان می‌شود و با کلیک موج می‌زند — و در همه‌جا خودش را نگه می‌دارد.',
     cursorDefault: 'پیش‌فرض',
     cursorOrb: 'حباب شیشه‌ای',
     cursorHeart: 'قلب',
@@ -1311,6 +1334,29 @@ export const dict = {
     // v3.2.6 — the player window and the honest download pipeline
     playerExpand: 'Open the player window',
     playerCollapse: 'Collapse the player window',
+    // v3.2.9 — the audio island
+    playerTrack: 'Track',
+    seek: 'Seek',
+    playPause: 'Play / pause',
+    playerErr: 'This track could not be played',
+    prevTrack: 'Previous track',
+    nextTrack: 'Next track',
+    playerMute: 'Mute',
+    playerSpeed: 'Playback speed',
+    // v3.2.9 — the bell's row manners
+    bellClearAll: 'Clear all',
+    bellRowSeen: 'Mark as read',
+    bellRowDelete: 'Delete this notification',
+    bellOpen: 'Open the reported item',
+    // v3.2.9 — suspension in real time
+    shareUnfrozenToast: 'The share is out of suspension — carrying on.',
+    // v3.2.9 — the cron's manual run
+    alertRunNow: 'Run now',
+    alertRanNow: 'Manual sweep done; expired items are gone.',
+    // v3.2.9 — the finer hand: per-mailbox permissions
+    shareAddrPerm: 'Per-mailbox access',
+    shareAddrPermHint: 'Each mailbox can carry its own permission set; “inherit” keeps the credential-wide one. Once a mailbox has its own set, “read” stays on as the floor.',
+    sharePermInherit: 'Inherit',
     playerQueue: 'This letter\u2019s queue',
     // v3.2.8 — the loop key, the Chrome notifications, the admin bell and
     // the cursor wardrobe all speak from here
@@ -1328,7 +1374,7 @@ export const dict = {
     evStorageCleanup: 'Storage freed',
     evStorageFull: 'Storage nearly full',
     notifTab: 'Notifications',
-    stDesc_notifications: 'Chrome notifications for new mail, the system bell and the cursor wardrobe',
+    stDesc_notifications: 'Chrome notifications for new mail and the system bell',
     notifCardTitle: 'Browser notifications',
     notifCardD: 'When a letter lands while the panel is not in view, Chrome tells you; one tap on the notification opens that very letter.',
     notifToggleT: 'New-mail notifications',

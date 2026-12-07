@@ -235,15 +235,24 @@ app.post('/login', async (c) => {
         // the mailbox set: junction first, primary column as the fallback
         let addrIds: string[] = [];
         let addrs: string[] = [];
+        const loginAddrPerms: Record<string, string[]> = {};
         try {
           const jn = await c.env.DB.prepare(
-            `SELECT sa.address_id, a.address FROM share_addresses sa
+            `SELECT sa.address_id, sa.perms AS row_perms, a.address FROM share_addresses sa
                JOIN addresses a ON a.id = sa.address_id
               WHERE sa.share_id = ? ORDER BY a.created_at`
-          ).bind(sh.id).all<{ address_id: string; address: string }>();
+          ).bind(sh.id).all<{ address_id: string; row_perms: string | null; address: string }>();
           if (jn.results?.length) {
             addrIds = jn.results.map((x) => x.address_id);
             addrs = jn.results.map((x) => x.address);
+            // 0017 — the login response carries the finer hand too: the shell
+            // paints the guest's powers without a second round trip
+            for (const r of jn.results) {
+              if (r.row_perms) {
+                const list = r.row_perms.split(',').map((p) => p.trim()).filter(Boolean);
+                if (list.length) loginAddrPerms[r.address_id] = list;
+              }
+            }
           }
         } catch { /* pre-0010 database */ }
         if (!addrIds.length && full?.address_id) {
@@ -257,6 +266,7 @@ app.post('/login', async (c) => {
           address_ids: addrIds, addresses: addrs,
           owner_id: full.owner_id,
           perms: (full.perms ?? 'read').split(',').map((x) => x.trim()).filter(Boolean),
+          addr_perms: loginAddrPerms,
           max_devices: Number(full.max_devices ?? 0) || 0,
           note: full.guest_note ?? null,
           expires_at: full.expires_at,

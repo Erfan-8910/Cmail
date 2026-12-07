@@ -143,15 +143,25 @@ export async function getUserFromToken(env: Env, token: string | undefined): Pro
     // has not reached yet falls back to the primary column alone
     let shareAddrIds: string[] = [];
     let shareAddrs: string[] = [];
+    const addrPerms: Record<string, string[]> = {};
     try {
       const jn = await env.DB.prepare(
-        `SELECT sa.address_id, a.address FROM share_addresses sa
+        `SELECT sa.address_id, sa.perms AS row_perms, a.address FROM share_addresses sa
            JOIN addresses a ON a.id = sa.address_id
           WHERE sa.share_id = ? ORDER BY a.created_at`
-      ).bind(sh.id).all<{ address_id: string; address: string }>();
+      ).bind(sh.id).all<{ address_id: string; row_perms: string | null; address: string }>();
       if (jn.results?.length) {
         shareAddrIds = jn.results.map((x) => x.address_id);
         shareAddrs = jn.results.map((x) => x.address);
+        // 0017 — the finer hand: a mailbox row may carry its own permission
+        // set; NULL (or an empty list after cleaning) inherits the
+        // credential's own set, exactly the old behavior
+        for (const r of jn.results) {
+          if (r.row_perms) {
+            const list = r.row_perms.split(',').map((p) => p.trim()).filter(Boolean);
+            if (list.length) addrPerms[r.address_id] = list;
+          }
+        }
       } else if (sh.address_id) {
         // junction empty but a primary exists (or the junction is missing):
         // repair the junction silently so the guest keeps seeing their mailbox
@@ -172,6 +182,9 @@ export async function getUserFromToken(env: Env, token: string | undefined): Pro
       addresses: shareAddrs,
       owner_id: sh.owner_id,
       perms: (sh.perms ?? 'read').split(',').map((p) => p.trim()).filter(Boolean),
+      // 0017 — per-mailbox overrides; the map only carries mailboxes that
+      // actually differ, everything else inherits `perms`
+      addr_perms: addrPerms,
       max_devices: Number(sh.max_devices ?? 0) || 0,
       note: sh.guest_note ?? null,
       expires_at: sh.expires_at,
@@ -246,10 +259,16 @@ export async function blockSuspendedShare(c: Context, next: Next) {
 // permission check for share sessions — the owner always passes.
 // Fail-CLOSED (v3.1.0): a share session without a resolvable share context
 // grants NOTHING — the safe default, never the permissive one.
-export function shareCan(u: SessionUser | null | undefined, perm: string): boolean {
+// v3.2.9 — the third argument is the finer hand (0017): when the endpoint
+// knows which mailbox it serves, the per-mailbox set is consulted first and
+// the credential-wide perms only answer for mailboxes that carry none.
+export function shareCan(u: SessionUser | null | undefined, perm: string, addressId?: string | null): boolean {
   if (!u) return false;
   if (u.role !== 'share') return true;
   if (!u.share) return false;
+  if (addressId && u.share.addr_perms && Object.prototype.hasOwnProperty.call(u.share.addr_perms, addressId)) {
+    return u.share.addr_perms[addressId].includes(perm);
+  }
   return u.share.perms.includes(perm);
 }
 

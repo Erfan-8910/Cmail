@@ -251,7 +251,9 @@ CREATE TABLE IF NOT EXISTS share_links (
 CREATE TABLE IF NOT EXISTS share_addresses (
   share_id   TEXT NOT NULL REFERENCES share_links(id) ON DELETE CASCADE,
   address_id TEXT NOT NULL REFERENCES addresses(id) ON DELETE CASCADE,
-  PRIMARY KEY (share_id, address_id)
+  -- 0017 — per-mailbox permission set (comma list); NULL = inherit the
+  -- credential's own perms. The finer scope always wins when present.
+  perms      TEXT
 );
 
 -- ----------------------------------------------------------------------------
@@ -342,6 +344,8 @@ CREATE TABLE IF NOT EXISTS events (
   id         TEXT PRIMARY KEY,
   kind       TEXT NOT NULL,
   data       TEXT NOT NULL DEFAULT '{}',
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- 0018 — per-row read state: 0 = new (badge counts it), 1 = taken in.
+  seen       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_events_time ON events(created_at);

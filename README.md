@@ -57,7 +57,7 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|---|
 | ⭕ **The account circle — the only switcher** | Every mailbox is its own account. The circle at the top of the page is the one and only place accounts switch — each account shows its tiny details before you even enter: how many mails it received, how many 2FA codes it holds, what's unread. Add another account from the same panel. Nothing inside the inbox, the sidebar or the folders ever jumps accounts by accident. |
 | 👤 **Every inbox is an account** | Each mailbox behaves like a standalone account: its mail, its private notes and its own 2FA codes stay inside that space. |
-| 🤝 **Share a mailbox — or five** | Hand anyone a guest credential for **as many mailboxes as you pick**: its own username/password (always viewable again, **Regenerate** rolls a fresh pair), a permission list (read · star · archive · delete · send · notes), an expiry with presets, a device cap, even a welcome note the guest reads on arrival. Every credential carries its own **device list** and **session list** — disable any of them on the spot — plus live audit, one-press kick, instant revoke and a manual suspension switch with a **freeze-time / keep-counting** choice. Guests sign in through the **Shared access** door on the login card, live under a compact **Dynamic Island**, and see nothing but what you handed over — unauthorized controls never render at all. |
+| 🤝 **Share a mailbox — or five** | Hand anyone a guest credential for **as many mailboxes as you pick**: its own username/password (always viewable again, **Regenerate** rolls a fresh pair), a permission list (read · star · archive · delete · send · notes) — **or finer: its own set per mailbox** (the noisy inbox full-access, the private one read-only; “inherit” keeps the credential-wide set), an expiry with presets, a device cap, even a welcome note the guest reads on arrival. Every credential carries its own **device list** and **session list** — disable any of them on the spot — plus live audit, one-press kick, instant revoke and a manual suspension switch with a **freeze-time / keep-counting** choice — suspended guests land on the **blue winter page** with falling snow and the remaining time at the top, the second it happens, no refresh. Guests sign in through the **Shared access** door on the login card, live under a compact **Dynamic Island**, and see nothing but what you handed over — unauthorized controls never render at all. |
 | 🛡️ **Account 2FA** | Signing in itself can be protected with TOTP. |
 
 <div align="center">
@@ -152,15 +152,48 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 |---|
 | <img src="docs/img/en/light.png" width="620" alt="Daylight theme"> |
 
-| **The whole cockpit, in a shirt pocket** — and the player rides along: a letter's songs play right there, the risen bar docked above the rail |
+| **The whole cockpit, in a shirt pocket** — and the player rides along: a letter's songs play right there, the Dynamic Island hanging under the top bar |
 |---|
 | <img src="docs/img/en/mobile.png" width="300" alt="Mobile inbox"> <img src="docs/img/en/mobile-player.png" width="300" alt="Mobile reader with the risen audio player"> |
 
-| **The pointer's wardrobe** — seven cursor designs in Settings → Appearance; one tap and the pointer changes face |
+| **The pointer's wardrobe** — seven living cursor designs in Settings → Appearance; animated faces (a busy orbit while the app works, a burst on click) that hold themselves across the whole app |
 |---|
 | <img src="docs/img/en/appearance.png" width="620" alt="The cursor wardrobe in Settings → Appearance — seven designs with live previews"> |
 
 </div>
+
+## What's new in 3.2.9 — the island learns manners, the winter gets its page, and access gets finer
+
+3.2.9 is the response release: the music player was **rebuilt from zero** into a real **Dynamic Island** — the play icon can never lie again, seeking obeys the finger, the download button finally looks like one; a suspended share now turns the whole page into a **blue winter** — falling snow, a turning snowflake, the **remaining time pinned at the very top** — and it rises **the second the admin suspends, no refresh**; permissions grow a **finer hand** (their own set per mailbox); the bell grows hands; the cursor wardrobe starts **moving**; and Chrome notifications **actually arrive** now — even when the tab is buried.
+
+<div align="center">
+
+| **The Dynamic Island** — one compact pill hangs under the top bar and breathes with the sound; tapped, it morphs with one spring into the full player: the seek rail that answers the finger and moves the stream exactly once on the release, the queue, volume, speed and a download button that looks like one |
+|---|
+| <img src="docs/img/en/player.png" width="620" alt="The Dynamic Island player — compact pill morphing into the full glass player"> |
+
+| **The winter page** — a suspended share no longer hides behind a card: the whole page turns blue with real falling snow, a turning snowflake, and the remaining subscription time pinned where the first glance lands. It rises **the second** suspension happens (the server's own word, no refresh) and melts back the moment it is lifted |
+|---|
+| <img src="docs/img/en/snow.png" width="620" alt="The suspended-share winter page — blue stage, falling snow, the remaining time at the top"> |
+
+| **The bell grows hands** — every row carries its own mark-read and delete, the whole feed clears in one press, the unseen badge counts per row (0018), and a mail row walks to **that letter in that mailbox** — the reader switches accounts by itself |
+|---|
+| <img src="docs/img/en/bell.png" width="620" alt="The bell panel with per-row mark-read and delete on every event"> |
+
+</div>
+
+What changed under the hood:
+
+- 🏝️ **The player, built again from zero.** The old docked bar was nine buttons fighting for one line — the play icon fought its own CSS, the rail fought its neighbours, seeking lost. The new **Dynamic Island** hangs under the top bar, breathes its equalizer, and **morphs** into the full player with one spring: a thumb-wide seek rail (**commit-on-release with a live preview** — the stream moves exactly once), the queue, volume with mute memory, speed cycling, Media Session on the lock screen, object URLs revoked the moment a track leaves, and one rAF paint clock that stops when nothing needs painting. The **download rides the honest pipeline** and wears a real button now.
+- ❄️ **Suspension becomes a page — and lands instantly.** The frozen page is a full **blue stage**: 34 independent snow flakes with their own size, drift and sway, a slowly turning snowflake, and the **remaining time at the top** (a live countdown; a frozen clock shows its constant). The keepalive now **listens to `/me`'s `suspended` flag** and every endpoint that answers `403 suspended_share` raises the page the same second — no refresh anywhere — and the page melts back when the admin unsuspends.
+- 🎚️ **Permissions, the finer hand (migration 0017).** A credential may hold many mailboxes; now **each mailbox can carry its own permission set** — the noisy inbox full-access, the private one strictly read-only. "Inherit" keeps the credential-wide set; once a mailbox has its own set, "read" stays the floor. Every scoped endpoint obeys: star, delete, archive/move, bulk selections (fail-closed across mailboxes), read-all, notes, folders, compose. The share editor wears the **per-mailbox matrix**; carried overrides survive mailbox-set rewrites; guests see exactly their own powers.
+- 🔔 **The bell, row by row (migration 0018).** Events carry their own seen bit: **mark one row read**, **delete one row**, or **clear the whole feed** — the badge counts per row and never lies. Opening the panel no longer silently reads everything; the admin decides.
+- 🖱️ **The cursor wardrobe moves.** SVG cursors are rasterized once — they can never animate. Every design is now a set of **pre-rendered APNG faces**: the main face breathes everywhere (the orb pulses, the heart beats, the star twinkles, the paw wiggles, the gem shimmers, the comet's tail sways), the hand face adds a ring over pressable things, a **busy face** orbits while any request is in flight, and a **press burst** fires on every click. Applied once, the choice **holds itself across the whole app**; touch devices keep the native pointer.
+- 📣 **Chrome notifications actually arrive.** Two real defects fell: the poll **died when the tab hid** — exactly when a notification should fire — so a buried tab still breathes (slower, 45 s) and the letter it finds becomes a system notification; and the **first letter of a session** (unread 0 → 1) never counted as growth — now any growth announces itself.
+- 🩺 **The cron error carries its own answer.** The health panel's `cron_dead` warning gained a **Run now** button: one press executes the whole hourly sweep — expired temp inboxes swept, retention applied, stale sessions and dead shares removed — and the fresh heartbeat retires the warning.
+- 📱 **The drawer owns the phone screen.** While the mail sidebar is open on a phone, the pill bar, the tabbar, the island and every floating chip **step aside** — the top used to keep floating over the menu's glass and catching its taps. And the notifications section no longer describes the mouse cursor (which lives in Appearance) — the copy tells the truth now.
+
+Tested: `tsc` clean, i18n parity **1051/1051**, the security matrix **113/113** (the read-only guest still hits the perm wall before existence), v3.2 **22/22**, v3.2.2 **29/29**, v3.2.3 **14/14**, v3.2.5 **47/47**, v3.2.6 **22/22**, v3.2.8 **28/28**, the new v3.2.9 suite **48/48** — per-mailbox sets end to end (deny on the read-only box, pass on the inheriting one, the override surviving a mailbox-set rewrite), the bell's row manners, the manual maintenance run, and the live-suspension contract — plus a **27-check visual smoke** on a real browser: the island rising/morphing/seeking/closing, the snow page falling, the drawer owning the screen, the cursor faces landing app-wide.
 
 ## What's new in 3.2.8 — Chrome speaks, the bell rings, and every player gets new clothes
 

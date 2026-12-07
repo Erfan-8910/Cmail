@@ -6,7 +6,7 @@ import { api, state, errText } from '../api.js';
 import { t, lang } from '../i18n.js';
 import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo, esc, avatarColor, fmtBytes, fmtCountdown, vibrate, glyphTile, lockBadge, shareFrozen, shareUnfrozen } from '../ui.js';
 import { entryModal, tempGuard, tempAuthorized, grantTempAuth } from './vault.js';
-import { invalidateAccounts } from '../app.js';
+import { invalidateAccounts, reroute } from '../app.js';
 import * as island from '../island.js';
 import { sanitizeEmailHtml, detectDir, mailFrameCss, MAIL_FRAME_CSP, rewriteCidRefs } from '../mailtext.js';
 import { openPrint } from '../print.js';
@@ -1644,9 +1644,16 @@ async function renderReader(root, id) {
   }
   if (stale()) return;
   // v3.2.5 — the ownership guard: a letter of another account (deep link,
-  // stale hash after a switch) is turned away at the door, never painted
+  // stale hash after a switch, a bell row) is no longer turned away — the
+  // reader now SWITCHES to the letter's own mailbox the way the account
+  // switcher does (state + persistence + cache sweep) and re-routes once.
+  // The letter opens exactly where the click pointed; the bounce to #/mail
+  // only remains for letters that truly cannot be opened.
   if (state.currentAddressId && r.email?.address_id && r.email.address_id !== state.currentAddressId) {
-    location.hash = '#/mail';
+    state.currentAddressId = r.email.address_id;
+    try { localStorage.setItem('cmail_acct', r.email.address_id ?? ''); } catch { /* private mode */ }
+    window.dispatchEvent(new CustomEvent('cmail:account-switched'));
+    reroute();
     return;
   }
   clear(wrap);

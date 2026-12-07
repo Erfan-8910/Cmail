@@ -96,6 +96,9 @@ export const icons = {
   // viewer chrome all speak the same stroke language as the rest of the panel
   play: I('<path d="M7 4.8v14.4a.6.6 0 0 0 .9.5l11.5-7.2a.6.6 0 0 0 0-1L7.9 4.3a.6.6 0 0 0-.9.5z"/>'),
   pause: I('<rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/>'),
+  // v3.2.9 — the island's track skippers: one stroke language, no compromise
+  stepBack: I('<path d="M17 5.6v12.8a.6.6 0 0 1-.95.5L8.6 13.3a.62.62 0 0 1 0-1L16.05 5.1a.6.6 0 0 1 .95.5z"/><rect x="5" y="5.4" width="2.4" height="13.2" rx="1"/>'),
+  stepFwd: I('<path d="M7 5.6v12.8a.6.6 0 0 0 .95.5l7.45-5.6a.62.62 0 0 0 0-1L7.95 5.1A.6.6 0 0 0 7 5.6z"/><rect x="16.6" y="5.4" width="2.4" height="13.2" rx="1"/>'),
   music: I('<circle cx="6.5" cy="17.5" r="3"/><circle cx="17.5" cy="15.5" r="3"/><path d="M9.5 17.5V6l11-2v11.5"/>'),
   image: I('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4.5 18 5-5 3.5 3.5L16 13l4 4.5"/>'),
   film: I('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18M3 15.5h18M8 4v16M16 4v16"/>'),
@@ -339,14 +342,43 @@ export function shareFrozen(share = null) {
       ? Math.max(0, Number(share.expires_at) - Number(share.frozen_at))
       : Math.max(0, Number(share.expires_at) - Date.now());
   }
-  const leftEl = leftMs !== null ? h('span', { class: 'share-frozen__left mono' }, fmtCountdown(leftMs, t)) : null;
-  const leftRow = leftEl ? h('div', { class: 'share-frozen__clock' }, icon('clock'), h('span', {}, `${t('shareFrozenLeft')}: `), leftEl) : null;
+  // v3.2.9 — the frozen page becomes the winter it describes: a full blue
+  // stage, real falling snow, and the remaining time pinned at the TOP where
+  // the first glance lands. No more glass card floating over the wreckage —
+  // the page IS the message.
+  const leftEl = leftMs !== null ? h('b', { class: 'share-frozen__left mono' }, fmtCountdown(leftMs, t)) : null;
+  const topRow = h('div', { class: 'share-frozen__top' },
+    icon('clock'),
+    leftEl
+      ? h('span', {}, t('shareFrozenLeft'), ' ', leftEl)
+      : h('span', {}, t('shareFrozenTitle')));
+  // the snowfall: 34 flakes, each with its own size, fall time, start delay
+  // and sideways drift — pure CSS animation, zero JS per frame
+  const flakes = [];
+  for (let i = 0; i < 34; i++) {
+    const size = 4 + Math.random() * 10;
+    flakes.push(h('span', {
+      class: 'share-frozen__flake',
+      'aria-hidden': 'true',
+      style: {
+        left: `${(Math.random() * 100).toFixed(2)}%`,
+        width: `${size.toFixed(1)}px`,
+        height: `${size.toFixed(1)}px`,
+        opacity: (0.35 + Math.random() * 0.55).toFixed(2),
+        animationDuration: `${(7 + Math.random() * 9).toFixed(1)}s`,
+        animationDelay: `${(-Math.random() * 14).toFixed(1)}s`,
+        '--drift': `${(Math.random() * 160 - 80).toFixed(0)}px`,
+        '--sway': `${(Math.random() * 40 + 18).toFixed(0)}px`,
+      },
+    }));
+  }
   const el = h('div', { class: 'share-frozen', id: 'share-frozen', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': t('shareFrozenTitle') },
-    h('div', { class: 'share-frozen__card glass' },
+    ...flakes,
+    topRow,
+    h('div', { class: 'share-frozen__card' },
       h('span', { class: 'share-frozen__sigil', 'aria-hidden': 'true' }, icon('snow')),
       h('h2', { class: 'share-frozen__title' }, t('shareFrozenTitle')),
       h('p', { class: 'share-frozen__desc' }, t(reasonKey)),
-      leftRow,
       h('div', { class: 'share-frozen__acts' },
         h('button', { class: 'btn', onclick: recheckFrozen }, icon('refresh'), t('shareFrozenRetry')),
         h('button', { class: 'btn btn--ghost', onclick: frozenLogout }, icon('logout'), t('lockLogout')))));

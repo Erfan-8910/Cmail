@@ -46,13 +46,14 @@ app.get('/', requireUser, async (c) => {
 // create a folder on one address
 app.post('/', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'archive')) return c.json({ ok: false, error: 'forbidden' }, 403);
   const body = await c.req.json<{ address_id?: string; name?: string; icon?: string; color?: string; sort_from?: string }>().catch(() => null);
   const gScope = guestScope(u);
   const wanted = clean(body?.address_id, 64);
   const addressId = gScope
     ? (wanted && gScope.includes(wanted) ? wanted : gScope[0])
     : wanted;
+  // 0017 — folders belong to a mailbox; the mailbox's own set decides
+  if (!shareCan(u, 'archive', addressId || null)) return c.json({ ok: false, error: 'forbidden' }, 403);
   const name = clean(body?.name, 40) || 'unnamed';
   if (!addressId) return c.json({ ok: false, error: 'address_required' }, 400);
   const own = await c.env.DB.prepare('SELECT id FROM addresses WHERE id = ? AND user_id = ?')
@@ -73,10 +74,11 @@ app.post('/', requireUser, async (c) => {
 // rename / restyle / re-rule a folder
 app.patch('/:id', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'archive')) return c.json({ ok: false, error: 'forbidden' }, 403);
   const id = c.req.param('id');
   const body = await c.req.json<{ name?: string; icon?: string; color?: string; sort_from?: string }>().catch(() => null);
   const own = await c.env.DB.prepare('SELECT id, address_id FROM mail_folders WHERE id = ? AND user_id = ?').bind(id, u.id).first<{ id: string; address_id: string }>();
+  // 0017 — judged by the folder's mailbox
+  if (!shareCan(u, 'archive', own?.address_id ?? null)) return c.json({ ok: false, error: 'forbidden' }, 403);
   if (!own) return c.json({ ok: false, error: 'not_found' }, 404);
   // a guest may restyle only folders of its shared mailboxes
   const gScope2 = guestScope(u);
@@ -91,9 +93,10 @@ app.patch('/:id', requireUser, async (c) => {
 // delete a folder — its mail falls back to the plain inbox, nothing is lost
 app.delete('/:id', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'archive')) return c.json({ ok: false, error: 'forbidden' }, 403);
   const id = c.req.param('id');
   const own = await c.env.DB.prepare('SELECT id, address_id FROM mail_folders WHERE id = ? AND user_id = ?').bind(id, u.id).first<{ id: string; address_id: string }>();
+  // 0017 — judged by the folder's mailbox
+  if (!shareCan(u, 'archive', own?.address_id ?? null)) return c.json({ ok: false, error: 'forbidden' }, 403);
   if (!own) return c.json({ ok: false, error: 'not_found' }, 404);
   // same guard as the rename: the guest stays inside its mailbox set
   const gScope3 = guestScope(u);

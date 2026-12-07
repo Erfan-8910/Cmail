@@ -4,10 +4,11 @@ import type { Env, AppEnv, SessionUser } from '../util';
 import { uid, now, clean, getSettings, setSetting, hashPassword, passwordStrong, sealText, RE_LOCAL_PART, randomLocalPart, appVersion } from '../util';
 import { requireAdmin, tokenFrom, clientIp, rateLimit } from '../auth';
 import { testProvider } from '../emailout';
+import { scheduledCleanup } from '../emailin';
 import { TABLES, EXPECTED } from '../tables';
 import { SCHEMA } from '../generated/schema';
 import { usage, report as storageReport } from '../storage';
-import { listEvents, countEventsSince } from '../events';
+import { listEvents, countUnseenEvents, countEventsSince, markEventsSeen, deleteEvent, clearEvents } from '../events';
 
 const app = new Hono<AppEnv>();
 
@@ -460,11 +461,15 @@ app.get('/bell', requireAdmin, async (c) => {
   const env = c.env;
   const flags = await getSettings(env, ['bell_seen_at', 'last_cron_run', 'last_mail_at']);
   const seenAt = parseInt(flags.bell_seen_at ?? '0', 10) || 0;
-  const [events, unseen, st] = await Promise.all([
+  // 0018 — the badge counts rows the admin has not taken in, per row. A
+  // database without the column reports -1 and the old time-based count
+  // answers instead — both worlds, zero double counting.
+  const [events, rowUnseen, st] = await Promise.all([
     listEvents(env, 0, 30),
-    countEventsSince(env, seenAt),
+    countUnseenEvents(env),
     storageReport(env).catch(() => null),
   ]);
+  const unseen = rowUnseen >= 0 ? rowUnseen : countEventsSince(env, seenAt);
   const nowMs = now();
   const cronAt = parseInt(flags.last_cron_run ?? '0', 10) || 0;
   const mailAt = parseInt(flags.last_mail_at ?? '0', 10) || 0;
@@ -475,7 +480,7 @@ app.get('/bell', requireAdmin, async (c) => {
     events: events.map((e) => {
       let data: Record<string, unknown> = {};
       try { data = JSON.parse(e.data); } catch { /* a broken line stays nameless */ }
-      return { id: e.id, kind: e.kind, data, at: e.created_at };
+      return { id: e.id, kind: e.kind, data, at: e.created_at, seen: !!e.seen };
     }),
     storage: st ? {
       pct: st.pct,
@@ -490,12 +495,50 @@ app.get('/bell', requireAdmin, async (c) => {
   });
 });
 
-// the bell goes quiet: everything before NOW counts as seen. The unseen
-// counter is time-based on purpose — no per-row flags to chase, one number
-// in the settings table carries the whole state.
+// the bell goes quiet: everything before NOW counts as seen (the legacy
+// time-based path — 0018's per-row mark below is the finer hand now)
 app.post('/bell/seen', requireAdmin, async (c) => {
+  const n = await markEventsSeen(c.env, null);
   await setSetting(c.env, 'bell_seen_at', String(now()));
-  return c.json({ ok: true, unseen: 0 });
+  return c.json({ ok: true, unseen: 0, marked: n });
+});
+
+// v3.2.9 — one row is taken in: its own line turns calm, the badge shrinks
+app.post('/bell/:id/seen', requireAdmin, async (c) => {
+  await markEventsSeen(c.env, [c.req.param('id') ?? '']);
+  const left = await countUnseenEvents(c.env);
+  return c.json({ ok: true, unseen: Math.max(0, left) });
+});
+
+// v3.2.9 — one row leaves the log by the admin's own hand
+app.delete('/bell/:id', requireAdmin, async (c) => {
+  const gone = await deleteEvent(c.env, c.req.param('id') ?? '');
+  const left = await countUnseenEvents(c.env);
+  return c.json({ ok: true, deleted: gone, unseen: Math.max(0, left) });
+});
+
+// v3.2.9 — the whole feed leaves: a fresh page for a fresh mind
+app.delete('/bell', requireAdmin, async (c) => {
+  const n = await clearEvents(c.env);
+  await setSetting(c.env, 'bell_seen_at', String(now()));
+  return c.json({ ok: true, deleted: n, unseen: 0 });
+});
+
+// v3.2.9 — the health panel's cron error (cron_dead) finally carries its own
+// answer: a manual run button that executes exactly what the hourly cron
+// executes — expired temp inboxes swept, retention applied, stale sessions
+// and expired share credentials removed, the fuel gauge checked, the
+// heartbeat re-stamped. The next health check then sees a fresh last_cron_run
+// and the warning retires itself.
+app.post('/maintenance/run', requireAdmin, async (c) => {
+  if (!c.env.DB) return c.json({ ok: false, error: 'db_binding_missing' }, 400);
+  const t0 = Date.now();
+  try {
+    await scheduledCleanup(c.env);
+    return c.json({ ok: true, ran_in_ms: Date.now() - t0 });
+  } catch (e) {
+    return c.json({ ok: false, error: 'maintenance_failed', detail: String((e as Error)?.message ?? e).slice(0, 240) }, 500);
+  }
 });
 
 export default app;

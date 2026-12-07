@@ -23,6 +23,9 @@ let barEl = null;
 
 function progressStart() {
   inflight++;
+  // v3.2.9 — the cursor hears the room too: one request in flight is enough
+  // for the pointer to wear its busy face (see cursors.js)
+  if (inflight === 1) window.dispatchEvent(new CustomEvent('cmail:busy', { detail: true }));
   if (barShowT || barEl) return;
   barShowT = setTimeout(() => {
     barShowT = null;
@@ -38,6 +41,8 @@ function progressStart() {
 
 function progressEnd() {
   inflight = Math.max(0, inflight - 1);
+  // v3.2.9 — the room is quiet again: the busy face leaves the pointer
+  if (inflight === 0) window.dispatchEvent(new CustomEvent('cmail:busy', { detail: false }));
   if (inflight > 0) return;
   if (barShowT) { clearTimeout(barShowT); barShowT = null; return; }
   if (barEl) {
@@ -76,6 +81,12 @@ async function request(method, path, body, opts = {}) {
     // exempt paths (auth/setup) never carry the flag, so no loop is possible.
     if (data?.error === 'session_locked' && !path.startsWith('/api/auth') && !path.startsWith('/api/setup')) {
       window.dispatchEvent(new CustomEvent('cmail:locked'));
+    }
+    // v3.2.9 — the worker refused a SUSPENDED share: the blue page rises the
+    // same second, from whichever call hit the wall first. No refresh, no
+    // wait for the next poll — the server's word is the trigger itself.
+    if (data?.error === 'suspended_share') {
+      window.dispatchEvent(new CustomEvent('cmail:share-frozen'));
     }
     if (!res.ok || (data && data.ok === false)) {
       const err = new Error(data?.error || `HTTP ${res.status}`);

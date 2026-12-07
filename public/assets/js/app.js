@@ -1,7 +1,7 @@
 // Cmail — app shell: boot, router, floating pill navigation + account switcher
 import { api, state, errText } from './api.js';
 import { t, setLang, lang } from './i18n.js';
-import { h, clear, icon, toast, vibrate, avatarColor, closeAllOverlays, confirmBox, copyText } from './ui.js';
+import { h, clear, icon, toast, vibrate, avatarColor, closeAllOverlays, confirmBox, copyText, shareFrozen, shareUnfrozen } from './ui.js';
 import * as island from './island.js';
 import { openCmdk, closeCmdk, cmdkIsOpen, cmdkKey } from './cmdk.js';
 import { renderLogin } from './views/auth.js';
@@ -17,7 +17,7 @@ import { renderInto as renderAlerts, syncAlertChrome } from './health.js';
 import { lockNow, maybeLock, isLocked, forceLockUI } from './lockscreen.js';
 import { initNotifications, showMailNotification } from './notify.js';
 import { bellButton, stopBell } from './bell.js';
-import { applyCursor } from './cursors.js';
+import { applyCursor, installCursorStates } from './cursors.js';
 
 const app = document.getElementById('app');
 const pillbar = document.getElementById('pillbar');
@@ -41,6 +41,11 @@ const routes = {
 };
 
 export function nav(hash) { location.hash = hash; }
+
+// v3.2.9 — a same-URL re-run of the router: fresh render, no hash gymnastics.
+// The reader's cross-account landing (a bell row / deep link pointing at a
+// letter of another mailbox) uses it after switching the address in place.
+export function reroute() { route(); }
 
 function currentRoute() {
   const raw = (location.hash || '').replace(/^#\//, '').split('?')[0];
@@ -665,11 +670,19 @@ export function setAccent(accent) {
 // the code — a stale cmail_bg key in localStorage is folded away on boot.
 
 // ---------- session keepalive (refresh unread badge + new-mail notify) ----------
-// v3.2.5 — the handle is kept so logout tears it down, and a hidden tab no
-// longer polls: the keepalive used to fire /me every 20 s even when the
-// page was buried in a background window all day.
+// v3.2.5 — the handle is kept so logout tears it down.
+// v3.2.9 — the poll no longer dies when the tab hides. A poll that stops the
+// moment the page is buried can never announce anything through Chrome —
+// that was the whole point of the toggle and it never fired. A hidden tab
+// still breathes, just slower (45 s), and the letter it finds becomes a
+// real system notification. The first new letter of a session also counts
+// now: `unread grew` no longer demands a previous nonzero badge.
+let lastPollAt = 0;
 let keepaliveT = setInterval(async () => {
-  if (!state.user || pillbar.hidden || document.hidden) return;
+  if (!state.user || pillbar.hidden) return;
+  const nowMs = Date.now();
+  if (document.hidden && nowMs - lastPollAt < 45_000) return;
+  lastPollAt = nowMs;
   try {
     // v3.2.6 — the unread the shell wears is the OPENED mailbox's own: the
     // keepalive scopes /me to the active address (the same isolation the
@@ -691,10 +704,20 @@ let keepaliveT = setInterval(async () => {
     refreshLockBadge();
     // the guest's island rides the freshest share facts — freeze state,
     // mailbox set, expiry — repainting only when something really changed
-    if (state.user?.role === 'share') renderShareIsland();
+    if (state.user?.role === 'share') {
+      renderShareIsland();
+      // v3.2.9 — suspension lands the second /me says so: the blue page
+      // rises in place (no refresh), and melts away the moment the flag
+      // returns false (the admin unsuspended; the guest just continues)
+      if (r.suspended === true) { shareFrozen(state.user.share); return; }
+      if (r.suspended === false && document.getElementById('share-frozen')) {
+        shareUnfrozen();
+        toast(t('shareUnfrozenToast'), 'ok', 3200);
+      }
+    }
     const last = r.last_email ?? null;
     if (r.unread !== state.unread) {
-      const grew = state.unread > 0 && r.unread > state.unread;
+      const grew = r.unread > state.unread; // 0 → 1 counts: the first letter too
       state.unread = r.unread;
       updateUnreadBadge();
       if (grew && last) {
@@ -702,10 +725,12 @@ let keepaliveT = setInterval(async () => {
         const fresh = last.id !== seen && Date.now() - (last.received_at ?? 0) < 120_000;
         if (fresh) { sessionStorage.setItem('cmail_seen_mail', last.id); island.arrived(last); }
         else toast(t('newMailToast'), 'ok', 3200);
-        // v3.2.8 — and Chrome may say it too: one system notification with
+        // v3.2.8 — and Chrome says it too: one system notification with
         // the sender and the subject, whose click opens THAT letter. The
         // module decides (opt-in + permission + visibility) — the poll loop
-        // never learns about any of it.
+        // never learns about any of it. v3.2.9 — it fires for ANY growth,
+        // including the very first letter (unread 0 → 1), and the hidden
+        // tab is now a listener instead of a stone.
         showMailNotification(last, r.unread);
       }
     } else if (last && !sessionStorage.getItem('cmail_seen_mail')) {
@@ -740,8 +765,17 @@ export function updateUnreadBadge() {
   // v3.2.8 — the pointer's wardrobe choice lands before anything paints,
   // so the cursor never flickers from the OS default into the picked face
   applyCursor(localStorage.getItem('cmail_cursor') ?? 'default');
+  // v3.2.9 — the wardrobe's live states (busy while a request runs, press
+  // while the button is down) ride the same choice, app-wide
+  installCursorStates();
   // the notification pipe registers quietly when the user already opted in
   initNotifications();
+  // v3.2.9 — any endpoint the worker refuses with suspended_share raises the
+  // blue page that very second: suspension is the server's word, the client
+  // never waits for a poll or a refresh to believe it
+  window.addEventListener('cmail:share-frozen', () => {
+    if (state.user?.role === 'share') shareFrozen(state.user.share);
+  });
   setTheme(localStorage.getItem('cmail_theme') ?? 'dark');
   // older builds shipped other accent names — fold everything into the
   // palettes that carry their color's own name

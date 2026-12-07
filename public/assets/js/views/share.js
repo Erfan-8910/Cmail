@@ -432,6 +432,59 @@ export async function sharePane() {
         },
       }, t(key))));
 
+    // ---- the finer hand (v3.2.9): per-mailbox permission sets ----
+    // A credential may hold many mailboxes; each one may now carry its OWN
+    // set — the noisy inbox full-access, the private one strictly read-only.
+    // "inherit" (the default, null on the wire) keeps the credential-wide
+    // set; every other choice wins over it on that mailbox only.
+    const addrPerms = { ...(s.address_perms ?? {}) }; // id → perms string | null | undefined
+    const addrLabels = new Map((addresses ?? []).map((a) => [a.id, a.label || a.address]));
+    const addrPermRows = [];
+    for (const aid of (s.address_ids ?? [s.address_id]).filter(Boolean)) {
+      const cur = addrPerms[aid] ? new Set(String(addrPerms[aid]).split(',').filter(Boolean)) : null;
+      const rowChips = h('span', { class: 'row row--wrap', style: { gap: '5px', marginInlineStart: '10px', flex: '1 1 160px' } });
+      const inheritChip = h('button', {
+        class: `chip chip--sm ${cur === null ? 'is-on' : ''}`, type: 'button', title: t('sharePermInherit'),
+        onclick: (e) => {
+          vibrate(5);
+          addrPerms[aid] = null;
+          rowChips.querySelectorAll('.chip').forEach((cc) => cc.classList.remove('is-on'));
+          e.currentTarget.classList.add('is-on');
+        },
+      }, t('sharePermInherit'));
+      rowChips.append(inheritChip);
+      const setOf = () => (addrPerms[aid] ? new Set(String(addrPerms[aid]).split(',').filter(Boolean)) : null);
+      for (const [p, key] of PERMS) {
+        const on = setOf()?.has(p) ?? false;
+        const chip = h('button', {
+          class: `chip chip--sm ${on ? 'is-on' : ''}`, type: 'button', title: t(key),
+          style: p === 'read' && cur !== null ? { opacity: '.65', pointerEvents: 'none' } : {},
+          onclick: (e) => {
+            if (p === 'read' && cur !== null) return; // read stays the floor once a set exists
+            vibrate(5);
+            let st = setOf();
+            if (!st) { // stepping out of "inherit" starts from the share set
+              st = new Set(perms);
+              rowChips.querySelectorAll('.chip').forEach((cc) => cc.classList.remove('is-on'));
+            }
+            if (st.has(p) && p !== 'read') st.delete(p);
+            else st.add(p);
+            addrPerms[aid] = [...st].join(',');
+            e.currentTarget.classList.toggle('is-on', st.has(p));
+          },
+        }, t(key));
+        rowChips.append(chip);
+      }
+      addrPermRows.push(h('div', { class: 'share-addrperm' },
+        h('span', { class: 'share-addrperm__name' }, icon('mail'), addrLabels.get(aid) || aid),
+        rowChips));
+    }
+    const addrPermBox = (s.address_ids ?? []).length > 0
+      ? h('div', { class: 'share-addrperms' },
+          h('p', { class: 'small muted', style: { margin: '4px 0 8px' } }, t('shareAddrPermHint')),
+          ...addrPermRows)
+      : null;
+
     // ---- credentials (viewable, regenerable) ----
     const credUser = h('span', { class: 'mono' }, s.username);
     const credPass = h('span', { class: 'mono', style: { letterSpacing: '2px' } }, '••••••••');
@@ -492,6 +545,7 @@ export async function sharePane() {
         h('div', { class: 'field' }, h('label', {}, t('shareCredTitle')), credBox),
         h('div', { class: 'field mt-1' }, h('label', {}, t('shareMailboxes')), picker2),
         h('div', { class: 'field mt-1' }, h('label', {}, t('sharePerms')), permRow2),
+        addrPermBox ? h('div', { class: 'field mt-1' }, h('label', {}, t('shareAddrPerm')), addrPermBox) : '',
         h('div', { class: 'field mt-1' }, h('label', {}, t('shareDevices')), devRow2),
         h('div', { class: 'field mt-1' }, h('label', {}, t('shareDevicesTitle')), sessionsBox(s)),
         h('div', { class: 'field mt-1' }, h('label', {}, t('shareSuspendTitle')), suspBox),
@@ -511,6 +565,10 @@ export async function sharePane() {
             await api.patch(`/api/share/${s.id}`, {
               perms: [...perms],
               address_ids: [...pickedEdit],
+              // 0017 — the finer hand travels with the save: only mailboxes
+              // whose row the admin actually touched carry a set; untouched
+              // rows keep their stored override (or inherit)
+              address_perms: Object.fromEntries(Object.entries(addrPerms)),
               max_devices: devCap,
               guest_note: noteIn2.value.trim(),
               expires_at: exp,

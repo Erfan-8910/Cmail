@@ -286,8 +286,11 @@ app.delete('/templates/:tid', requireUser, async (c) => {
 // like every other read-state change.
 app.post('/read-all', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'read')) return c.json({ ok: false, error: 'forbidden' }, 403);
   const body = await c.req.json<{ address_id?: string }>().catch(() => null);
+  // 0017 — a bounded sweep is judged by the mailbox it touches: the
+  // per-mailbox set answers first, the credential-wide set only when the
+  // mailbox carries none
+  if (!shareCan(u, 'read', (body?.address_id ?? '').trim() || null)) return c.json({ ok: false, error: 'forbidden' }, 403);
   const gScope = shareScope(u);
   const scope = gScope && !gScope.length ? ' AND 1=0' : (gScope ? ` AND address_id IN ${inPh(gScope)}` : '');
   const sb = gScope && gScope.length ? [...gScope] : [];
@@ -341,8 +344,8 @@ app.patch('/:id', requireUser, async (c) => {
   if (!em) return c.json({ ok: false, error: 'not_found' }, 404);
   const emScope = shareScope(u);
   if (emScope && !emScope.includes(em.address_id)) return c.json({ ok: false, error: 'not_found' }, 404);
-  if (body?.starred !== undefined && !shareCan(u, 'star')) return c.json({ ok: false, error: 'forbidden' }, 403);
-  if (body?.folder_id !== undefined && !shareCan(u, 'archive')) return c.json({ ok: false, error: 'forbidden' }, 403);
+  if (body?.starred !== undefined && !shareCan(u, 'star', em.address_id)) return c.json({ ok: false, error: 'forbidden' }, 403);
+  if (body?.folder_id !== undefined && !shareCan(u, 'archive', em.address_id)) return c.json({ ok: false, error: 'forbidden' }, 403);
   if (body?.is_read !== undefined) await c.env.DB.prepare('UPDATE emails SET is_read = ? WHERE id = ?').bind(body.is_read ? 1 : 0, id).run();
   if (body?.starred !== undefined) await c.env.DB.prepare('UPDATE emails SET starred = ? WHERE id = ?').bind(body.starred ? 1 : 0, id).run();
   if (body?.folder_id !== undefined) {
@@ -363,8 +366,22 @@ app.patch('/:id', requireUser, async (c) => {
 
 app.delete('/:id', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'delete')) return c.json({ ok: false, error: 'forbidden' }, 403);
   const id = c.req.param('id');
+  // 0017 — the delete permission is judged by the letter's own mailbox; a
+  // foreign or unknown id keeps the old "perm before existence" contract —
+  // a read-only guest is refused for the POWER the call would need, never
+  // told whether the letter exists
+  if (u.share) {
+    try {
+      const probe = await c.env.DB.prepare('SELECT address_id FROM emails WHERE id = ? AND user_id = ?').bind(id, u.id)
+        .first<{ address_id: string }>();
+      if (probe) {
+        if (!shareCan(u, 'delete', probe.address_id)) return c.json({ ok: false, error: 'forbidden' }, 403);
+      } else if (!shareCan(u, 'delete')) {
+        return c.json({ ok: false, error: 'forbidden' }, 403);
+      }
+    } catch { /* a database without the column guard simply keeps the old path */ }
+  }
   const emScope = shareScope(u);
   if (emScope && !emScope.length) return c.json({ ok: true }); // nothing is theirs to delete
   if (emScope) {
@@ -390,6 +407,19 @@ app.post('/bulk', requireUser, async (c) => {
   const permNeeded: Record<string, string> = { read: 'read', unread: 'read', star: 'star', unstar: 'star', delete: 'delete', move: 'archive' };
   const perm = permNeeded[action];
   if (perm && !shareCan(u, perm)) return c.json({ ok: false, error: 'forbidden' }, 403);
+  // 0017 — a bulk action may cross mailboxes with different permission sets:
+  // every mailbox the selection actually touches must grant the perm. A
+  // selection spanning a read-only and a full mailbox simply fails closed.
+  if (perm && u.share) {
+    try {
+      const touched = await c.env.DB.prepare(
+        `SELECT DISTINCT address_id FROM emails WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`
+      ).bind(u.id, ...ids).all<{ address_id: string }>();
+      for (const row of touched.results ?? []) {
+        if (!shareCan(u, perm, row.address_id)) return c.json({ ok: false, error: 'forbidden' }, 403);
+      }
+    } catch { /* fall back to the credential-wide check above */ }
+  }
   const ph = ids.map(() => '?').join(',');
   switch (action) {
     case 'read': await c.env.DB.prepare(`UPDATE emails SET is_read = 1 WHERE user_id = ? AND id IN (${ph})${scope}`).bind(u.id, ...ids, ...sb).run(); break;
@@ -422,10 +452,11 @@ app.post('/bulk', requireUser, async (c) => {
 
 app.put('/:id/note', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'notes')) return c.json({ ok: false, error: 'forbidden' }, 403);
   const id = c.req.param('id');
   const body = await c.req.json<{ body?: string; color?: string; pinned?: boolean }>().catch(() => null);
   const own = await c.env.DB.prepare('SELECT id, address_id FROM emails WHERE id = ? AND user_id = ?').bind(id, u.id).first<{ id: string; address_id: string }>();
+  // 0017 — the note pen is judged by the letter's own mailbox
+  if (!shareCan(u, 'notes', own?.address_id ?? null)) return c.json({ ok: false, error: 'forbidden' }, 403);
   if (!own) return c.json({ ok: false, error: 'not_found' }, 404);
   const ownScope = shareScope(u);
   if (ownScope && !ownScope.includes(own.address_id)) return c.json({ ok: false, error: 'not_found' }, 404);
@@ -561,15 +592,19 @@ app.get('/attachment/:attId', requireUser, async (c) => {
 
 app.post('/send', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
-  if (!shareCan(u, 'compose')) return c.json({ ok: false, error: 'forbidden' }, 403);
-  // v3.1.2 — the outbox is a metered resource: without a cap, one compromised
-  // session (or one over-privileged guest) could pump unlimited mail through
-  // the owner's provider account until it gets suspended. 20 / 10 min / IP.
-  if (!(await rateLimit(c.env, clientIp(c), 'send', 20))) return c.json({ ok: false, error: 'rate_limited' }, 429);
   const body = await c.req.json<{
     from_address_id?: string; to?: string; cc?: string; bcc?: string; subject?: string; text?: string; html?: string;
     attachments?: { filename?: string; content_type?: string; content_b64?: string }[];
   }>().catch(() => null);
+  // 0017 — sending IN a mailbox is a mailbox-level power: the chosen sender
+  // mailbox (or the credential's first) must grant compose itself
+  if (u.share && !shareCan(u, 'compose', (body?.from_address_id ?? '').trim() || u.share.address_id || null)) {
+    return c.json({ ok: false, error: 'forbidden' }, 403);
+  }
+  // v3.1.2 — the outbox is a metered resource: without a cap, one compromised
+  // session (or one over-privileged guest) could pump unlimited mail through
+  // the owner's provider account until it gets suspended. 20 / 10 min / IP.
+  if (!(await rateLimit(c.env, clientIp(c), 'send', 20))) return c.json({ ok: false, error: 'rate_limited' }, 429);
   const to = clean(body?.to, 120);
   const subject = clean(body?.subject, 200) || '(no subject)';
   const text = typeof body?.text === 'string' ? body.text.slice(0, 100_000) : '';

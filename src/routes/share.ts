@@ -54,13 +54,23 @@ async function resolveAddressIds(env: Env, ownerId: string, ids: string[]): Prom
   return wanted.filter((id) => ok.has(id));
 }
 
-// replace the junction rows for one share
+// replace the junction rows for one share — and 0017 keeps the finer hand:
+// per-mailbox permission sets survive a mailbox-set rewrite (a guest whose
+// admin merely adds another mailbox never loses its tailored read-only box)
 async function writeAddressIds(env: Env, shareId: string, ids: string[]): Promise<void> {
+  const carried: { addressId: string; perms: string | null }[] = [];
+  try {
+    const old = await env.DB.prepare(
+      'SELECT address_id, perms FROM share_addresses WHERE share_id = ?'
+    ).bind(shareId).all<{ address_id: string; perms: string | null }>();
+    for (const r of old.results ?? []) carried.push({ addressId: r.address_id, perms: r.perms ?? null });
+  } catch { /* pre-0017 database — nothing to carry */ }
   await env.DB.prepare('DELETE FROM share_addresses WHERE share_id = ?').bind(shareId).run();
   for (const addressId of ids) {
+    const keep = carried.find((c) => c.addressId === addressId);
     await env.DB.prepare(
-      'INSERT OR IGNORE INTO share_addresses (share_id, address_id) VALUES (?, ?)'
-    ).bind(shareId, addressId).run();
+      'INSERT OR IGNORE INTO share_addresses (share_id, address_id, perms) VALUES (?, ?, ?)'
+    ).bind(shareId, addressId, keep?.perms ?? null).run();
   }
 }
 
@@ -101,14 +111,14 @@ app.get('/', requireAdmin, async (c) => {
     const ph = ids.map(() => '?').join(',');
     try {
       const { results: jn } = await c.env.DB.prepare(
-        `SELECT sa.share_id, sa.address_id, a.address, a.label
+        `SELECT sa.share_id, sa.address_id, sa.perms AS row_perms, a.address, a.label
            FROM share_addresses sa JOIN addresses a ON a.id = sa.address_id
           WHERE sa.share_id IN (${ph}) ORDER BY a.created_at`
-      ).bind(...ids).all<{ share_id: string; address_id: string; address: string; label: string | null }>();
-      const byShare = new Map<string, { address_id: string; address: string; label: string | null }[]>();
+      ).bind(...ids).all<{ share_id: string; address_id: string; row_perms: string | null; address: string; label: string | null }>();
+      const byShare = new Map<string, { address_id: string; address: string; label: string | null; perms: string | null }[]>();
       for (const r of jn ?? []) {
         const arr = byShare.get(r.share_id) ?? [];
-        arr.push({ address_id: r.address_id, address: r.address, label: r.label });
+        arr.push({ address_id: r.address_id, address: r.address, label: r.label, perms: r.row_perms ?? null });
         byShare.set(r.share_id, arr);
       }
       for (const s of shares) {
@@ -116,6 +126,8 @@ app.get('/', requireAdmin, async (c) => {
         if (arr.length) {
           s.address_ids = arr.map((x) => x.address_id);
           s.addresses = arr.map((x) => x.address);
+          // 0017 — the admin's finer hand, verbatim: null = inherit
+          s.address_perms = Object.fromEntries(arr.map((x) => [x.address_id, x.perms]));
         }
       }
     } catch { /* pre-0010 database: the primary column still answers */ }
@@ -144,6 +156,7 @@ app.post('/', requireAdmin, async (c) => {
   const body = await c.req.json<{
     address_id?: string; address_ids?: string[]; username?: string; password?: string; label?: string;
     perms?: string[] | string; expires_at?: number | null; max_devices?: number; guest_note?: string;
+    address_perms?: Record<string, string | string[] | null>;
   }>().catch(() => null);
 
   // the mailbox set: the array wins, the single field stays for old clients
@@ -180,6 +193,16 @@ app.post('/', requireAdmin, async (c) => {
   ).bind(id, u.id, primaryId, username, await hashPassword(c.env, password), await sealText(c.env, password),
     clean(body?.label, 60) || null, cleanPerms(body?.perms), maxDevices, note, expiresAt, now()).run();
   await writeAddressIds(c.env, id, addressIds);
+  // 0017 — per-mailbox sets may arrive at creation too; unknown mailboxes are
+  // ignored, null entries just mean "inherit"
+  if (body?.address_perms && typeof body.address_perms === 'object') {
+    for (const [addressId, value] of Object.entries(body.address_perms)) {
+      if (!addressIds.includes(addressId)) continue;
+      const next = value == null || (Array.isArray(value) && !value.length) || value === '' ? null : cleanPerms(value);
+      await c.env.DB.prepare('UPDATE share_addresses SET perms = ? WHERE share_id = ? AND address_id = ?')
+        .bind(next, id, addressId).run();
+    }
+  }
 
   const addrRows = await c.env.DB.prepare(
     `SELECT address FROM addresses WHERE id IN (${addressIds.map(() => '?').join(',')}) ORDER BY created_at`
@@ -204,10 +227,28 @@ app.patch('/:id', requireAdmin, async (c) => {
   const body = await c.req.json<{
     perms?: string[] | string; label?: string; expires_at?: number | null; unrevoke?: boolean;
     address_ids?: string[]; max_devices?: number; guest_note?: string | null;
+    address_perms?: Record<string, string | string[] | null>;
   }>().catch(() => null);
 
   if (body?.perms !== undefined) {
     await c.env.DB.prepare('UPDATE share_links SET perms = ? WHERE id = ?').bind(cleanPerms(body.perms), id).run();
+  }
+  // 0017 — the finer hand: per-mailbox permission sets. null / '' clears the
+  // override (the credential's own set applies again); anything else is
+  // cleaned through the same PERMS gate as the share-level list, 'read'
+  // always kept as the floor.
+  if (body?.address_perms !== undefined && body.address_perms && typeof body.address_perms === 'object') {
+    const rows = await c.env.DB.prepare('SELECT address_id FROM share_addresses WHERE share_id = ?').bind(id)
+      .all<{ address_id: string }>();
+    const known = new Set((rows.results ?? []).map((r) => r.address_id));
+    for (const [addressId, value] of Object.entries(body.address_perms)) {
+      if (!known.has(addressId)) continue; // a mailbox the share does not hold is not a target
+      const next = value == null || (Array.isArray(value) && !value.length) || value === ''
+        ? null
+        : cleanPerms(value);
+      await c.env.DB.prepare('UPDATE share_addresses SET perms = ? WHERE share_id = ? AND address_id = ?')
+        .bind(next, id, addressId).run();
+    }
   }
   if (body?.label !== undefined) {
     await c.env.DB.prepare('UPDATE share_links SET label = ? WHERE id = ?').bind(clean(body.label, 60) || null, id).run();
