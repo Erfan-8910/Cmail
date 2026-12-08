@@ -1,19 +1,25 @@
-// Cmail — the cursor wardrobe (v3.3.0 — it applies everywhere, really).
-// The pointer stops being an accident of the OS and becomes part of the
-// room's look — and it LIVES: the chosen design breathes at rest, gains a
-// halo over everything one can press, fires a quick burst ring while the
-// button is down, and rides an orbiting spark while a request is in
-// flight. The first build drew the faces as PNG cursors and asked the OS
-// to play them — Chrome only ever shows an image cursor's first frame. The
-// second build drew the pointer itself but gated everything behind
-// `(pointer: fine)` — a probe that lies on touch-first devices (Android
-// with a mouse, touch laptops report coarse too), so the wardrobe silently
-// did nothing for exactly the people who picked it. This build applies the
-// design on every device: the follower element rides the pointer (a
-// rAF-coalesced transform, nothing else), the native arrow is put away,
-// and every state is a CSS animation that every engine can play. A touch
-// screen gets the polite half: taps fire the burst ring at the touch
-// point, the dot never sticks to a scrolling finger.
+// Cmail — the cursor wardrobe (v3.3.1 — it applies everywhere, and now it
+// fits, too). The pointer stops being an accident of the OS and becomes
+// part of the room's look — and it LIVES: the chosen design breathes at
+// rest, gains a halo over everything one can press, fires a quick burst
+// ring while the button is down, and rides an orbiting spark while a
+// request is in flight. The first build drew the faces as PNG cursors and
+// asked the OS to play them — Chrome only ever shows an image cursor's
+// first frame. The second build drew the pointer itself but gated
+// everything behind `(pointer: fine)` — a probe that lies on touch-first
+// devices (Android with a mouse, touch laptops report coarse too), so the
+// wardrobe silently did nothing for exactly the people who picked it. This
+// build applies the design on every device: the follower element rides the
+// pointer (a rAF-coalesced transform, nothing else), the native arrow is
+// put away, and every state is a CSS animation that every engine can play.
+// A touch screen gets the polite half: taps fire the burst ring at the
+// touch point, the dot never sticks to a scrolling finger.
+//
+// v3.3.1 — the wardrobe learned a SIZE: small, standard, large — one
+// standard range, no free-form zooms. The dial is a single CSS variable
+// (--cur-scale) every face measures itself against, so the choice lands
+// instantly, survives the follower's own rebuilds, and rides every design
+// the wardrobe owns.
 //
 // Manners it never forgets:
 //  · text fields keep the native I-beam (the follower steps aside), so
@@ -33,6 +39,32 @@ export const CURSORS = [
 ];
 
 const LS_KEY = 'cmail_cursor';
+const LS_SIZE = 'cmail_cursor_size';
+
+// the size dial — one standard range: calm, the honest middle, present.
+// v3.3.1 — the field asked for a dial; the wardrobe answers with three
+// stops that cover the sane range (a scale this small stays sharp, a scale
+// this big stays a pointer, not a plate).
+export const CURSOR_SIZES = [
+  { id: 'small', scale: 0.78, key: 'cursorSizeS' },
+  { id: 'standard', scale: 1, key: 'cursorSizeM' },
+  { id: 'large', scale: 1.3, key: 'cursorSizeL' },
+];
+
+export function currentCursorSize() {
+  const v = localStorage.getItem(LS_SIZE);
+  return CURSOR_SIZES.some((s) => s.id === v) ? v : 'standard';
+}
+
+// applyCursorSize(id) — dials the follower's size. The variable lives on
+// the document element, so it is inherited by every face the wardrobe ever
+// builds and needs no re-application when the design changes.
+export function applyCursorSize(id) {
+  if (typeof document === 'undefined') return;
+  const s = CURSOR_SIZES.find((x) => x.id === id) ?? CURSOR_SIZES[1];
+  localStorage.setItem(LS_SIZE, s.id);
+  document.documentElement.style.setProperty('--cur-scale', String(s.scale));
+}
 
 // the wardrobe itself — one hue + one glyph per design, drawn as SVG so
 // no image file ever has to load and no engine can show a dead frame

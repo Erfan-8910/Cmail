@@ -1,14 +1,17 @@
-// Cmail — the audio player (v3.2.9 — the Dynamic Island, built again).
-// The old docked bar was a row of nine buttons fighting for one line: the
-// play icon fought its own CSS swap, the rail fought its neighbours, and
-// seeking lost every fight. This build is ONE island, the iPhone way (the
-// same idea Climind-W ships): a compact pill that hangs from the top edge,
-// breathes its equalizer while the sound runs, and MORPHS — one spring —
-// into the full player with a thumb-wide seek rail, the queue, volume,
-// speed and a download button that looks like one. Collapse is the same
-// spring backwards.
+// Cmail — the audio player (v3.3.1 — the island, built from zero).
+// The field verdict on the last build was final: «the closed island takes
+// the whole page and it is ugly — build it again». So this build starts at
+// zero with one architecture rule that cannot lie: THE PILL IS THE CLOSED
+// ISLAND. A content-sized capsule (disc, one line of title, the equalizer,
+// its own close button) whose width is the width of its own text — it can
+// never span the page, on no device, at no size. The expanded player is a
+// SEPARATE card that hangs under the pill and does not exist until it is
+// opened (display: none — not a half-collapsed grid, not a shrinking
+// wrapper), so «closed» is physically nothing but the pill, on every
+// browser. A click outside the island stands the card down; the pill tap
+// toggles; the X on the pill retires the island entirely.
 //
-// The engineering that killed the old bugs:
+// The engineering that killed the old bugs (kept from the last build):
 //  · seeking is commit-on-release with a live preview — the rail obeys the
 //    finger instantly, the stream moves exactly once, on release;
 //  · the paint loop is one requestAnimationFrame clock (not the 4 Hz
@@ -32,8 +35,10 @@ let rafId = 0;        // the paint loop
 let dragging = false; // a seek drag holds the rail — paint obeys the finger
 let dragRatio = 0;    // the previewed position while the finger is down
 let errored = false;  // one honest error line per track
-let expanded = false; // the morph state
+let expanded = false; // the card's open state (the pill is always itself)
 let volBeforeMute = 1;
+let cardT = null;     // the collapse animation's tail
+let offOut = null;    // the outside-click collapse (pointer capture)
 
 // the paint loop's own cached handles — one lookup at build time, never a
 // querySelector per frame (the optimization round of v3.2.9)
@@ -195,16 +200,33 @@ function build() {
   el = h('div', { class: 'island', id: 'audio-island' });
   refFill = refKnob = refTcur = refTdur = refHair = null;
 
-  // — the mini face: disc, title, equalizer, close —
-  const mini = h('button', { class: 'island__mini', 'aria-label': t('playerTitle'), 'aria-expanded': 'false' },
-    h('span', { class: 'island__disc', 'aria-hidden': 'true' }, icon('music')),
-    h('span', { class: 'island__meta' },
-      h('b', { class: 'island__title' }, ''),
-      h('span', { class: 'island__sub' }, '')),
-    h('span', { class: 'island__eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
+  // — the pill: the WHOLE closed state. Its own close button rides on it,
+  //   so retiring the island never demands opening the player first. —
+  const mini = h('div', { class: 'island__mini' },
+    h('button', { class: 'island__face', 'aria-label': t('playerTitle'), 'aria-expanded': 'false' },
+      h('span', { class: 'island__disc', 'aria-hidden': 'true' }, icon('music')),
+      h('span', { class: 'island__meta' },
+        h('b', { class: 'island__title' }, ''),
+        h('span', { class: 'island__sub' }, '')),
+      h('span', { class: 'island__eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'))),
+    h('button', { class: 'island__pillx', title: t('close'), 'aria-label': t('close') }, icon('x')),
     h('span', { class: 'island__hair', 'aria-hidden': 'true' }, h('i')));
-  mini.addEventListener('click', () => setExpanded(true));
-  mini.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') setExpanded(true); });
+  // the pill toggles: tap to open, tap again to stand the card down — but
+  // the X on the pill belongs to itself and retires the whole island
+  mini.addEventListener('click', (e) => {
+    if (e.target instanceof Element && e.target.closest('.island__pillx')) return;
+    setExpanded(!expanded);
+  });
+  mini.querySelector('.island__pillx')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closePlayer();
+  });
+  mini.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target instanceof Element && e.target.closest('.island__pillx')) return;
+    e.preventDefault();
+    setExpanded(!expanded);
+  });
 
   // — the expanded face: everything one tap away —
   const rail = h('div', { class: 'island__rail', role: 'slider', 'aria-label': t('seek'), 'aria-valuemin': '0', 'aria-valuemax': '100', tabindex: '0' },
@@ -274,12 +296,10 @@ function build() {
     h('div', { class: 'island__mirow' }, icon('user'), h('span', { class: 'island__mifrom' }, '')),
     h('div', { class: 'island__mirow' }, icon('clock'), h('span', { class: 'island__midate mono' }, '')));
 
-  // v3.3.0 — every expanded-face element lives inside ONE clip row. The old
-  // build made them direct grid children of .island__full: the 0fr collapse
-  // only ever sized the first row, the rest grew to natural height, and the
-  // «collapsed» island stayed a 320×376 blob painted over the page. One
-  // row, one height — collapse really collapses now.
-  const clip = h('div', { class: 'island__clip' },
+  // v3.3.1 — the expanded face is a SEPARATE card that hangs under the
+  // pill and does not exist until it is opened (display: none — no grid
+  // rows to half-collapse, no wrapper to shrink). Closed is closed.
+  const full = h('div', { class: 'island__full' },
     h('div', { class: 'island__head' },
       h('div', { class: 'island__who' },
         h('b', { class: 'island__title2' }, ''),
@@ -303,9 +323,7 @@ function build() {
     mailInfo,
     queue);
 
-  const expandedFace = h('div', { class: 'island__full' }, clip);
-
-  el.append(mini, expandedFace);
+  el.append(mini, full);
   wireRail(rail);
   // Escape collapses first, a second press closes — polite exits
   el.addEventListener('keydown', (e) => {
@@ -317,14 +335,32 @@ function build() {
 }
 
 function setExpanded(v) {
-  expanded = !!v;
-  el?.classList.toggle('is-open', expanded);
-  const mini = el?.querySelector('.island__mini');
-  if (mini) mini.setAttribute('aria-expanded', String(expanded));
+  v = !!v;
+  if (!el || expanded === v) return;
+  expanded = v;
+  // is-open flips the card's existence in the SAME tick — the closed
+  // island is physically nothing but the pill, the very moment it closes
+  el.classList.toggle('is-open', expanded);
+  el.classList.remove('is-closing');
+  clearTimeout(cardT);
+  const face = el.querySelector('.island__face');
+  if (face) face.setAttribute('aria-expanded', String(expanded));
   if (expanded) {
     fillQueue();
     paint(true);
-    el?.querySelector('.island__rail')?.focus({ preventScroll: true });
+    setTimeout(() => el?.querySelector('.island__rail')?.focus({ preventScroll: true }), 80);
+    // a press anywhere the island is not — the card stands down
+    offOut = (e) => {
+      if (!el || !(e.target instanceof Element)) return;
+      if (!el.contains(e.target)) setExpanded(false);
+    };
+    setTimeout(() => document.addEventListener('pointerdown', offOut, true), 0);
+  } else {
+    // one graceful breath out, then the card unmounts (is-open already
+    // left synchronously, so the page belongs to the pill again at once)
+    el.classList.add('is-closing');
+    cardT = setTimeout(() => { el?.classList.remove('is-closing'); }, 230);
+    if (offOut) { document.removeEventListener('pointerdown', offOut, true); offOut = null; }
   }
 }
 
@@ -346,6 +382,8 @@ export function closePlayer() {
   if (audio) { audio.removeAttribute('src'); try { audio.load(); } catch { /* */ } }
   if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = null; } catch { /* */ } }
   if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  if (cardT) { clearTimeout(cardT); cardT = null; }
+  if (offOut) { document.removeEventListener('pointerdown', offOut, true); offOut = null; }
   if (el) { el.remove(); el = null; }
   cur = null;
   list = null;

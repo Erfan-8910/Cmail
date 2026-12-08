@@ -1,10 +1,23 @@
-// Cmail — Chrome notifications (v3.2.9 — every event speaks).
+// Cmail — Chrome notifications (v3.3.1 — the pipe that never says no).
 // The rule the owner asked for, in one line: whatever lands in the bell
 // lands in Chrome too. A fresh letter, an expired temp inbox, a retention
-// sweep, a storage warning — the moment the poll sees it, the browser's
+// sweep, a storage warning — the moment the moment is known, the browser's
 // own notification goes up, with the sender/subject on it and the exact
 // page one tap away (the service worker at /sw.js focuses the living
 // window and hands it the deep link, or opens a fresh one).
+//
+// v3.3.1 — the field report was brutal and exact: the letter lands, the
+// banner says so, and Chrome says nothing — while the Settings test button
+// always speaks. The audit found the two doors the live path had and the
+// test did not:
+//  · a «stay quiet while the panel is in view» switch that swallowed every
+//    real event the owner was watching arrive. The owner's standing rule is
+//    the opposite («every announcement reaches the user at once»), so the
+//    switch is gone — no event is ever suppressed for being on screen;
+//  · a service-worker registration that could answer before its worker was
+//    ACTIVE — showNotification then throws, the plain-constructor fallback
+//    does not exist on Android, and the event dies in silence. The pipe now
+//    waits for the worker to be truly alive (bounded, so it can never hang).
 //
 // Honest by design: the toggle in Settings → Notifications is the only
 // thing that turns this on, the permission is requested from that very
@@ -17,7 +30,6 @@ import { t } from './i18n.js';
 import { toast, vibrate } from './ui.js';
 
 const LS_KEY = 'cmail_notify';       // '1' = the user wants notifications
-const LS_BG = 'cmail_notify_bg';     // '1' = quiet while the panel is in view (opt-in)
 
 let swReg = null;                    // the service worker registration
 let registering = null;              // one registration attempt, remembered
@@ -38,20 +50,24 @@ export function notifyEnabled() {
     && permissionState() === 'granted';
 }
 
-// v3.2.9 — the default flipped: notifications are the point, so they fire
-// even while the panel stands in view (the owner asked for it in plain
-// words: «when notifications are on, every announcement arrives at once»).
-// This switch is now the polite opt-OUT: stay silent while the room the
-// user is already looking at announces with its own island.
-export function bgOnly() { return (localStorage.getItem(LS_BG) ?? '0') === '1'; }
-export function setBgOnly(v) { localStorage.setItem(LS_BG, v ? '1' : '0'); }
-
-// register the /sw.js service worker once — quietly, no prompt, no drama
+// register the /sw.js service worker once — quietly, no prompt, no drama.
+// v3.3.1 — register() can resolve while the worker is still installing; a
+// showNotification on such a registration throws and (on Android, where the
+// plain constructor does not exist) the moment dies in silence. So the
+// promise now waits for `serviceWorker.ready` — a worker that is truly
+// ACTIVE — bounded by six seconds so a stuck install can never hang the
+// caller; the poll and the bell keep breathing either way.
 export async function ensureServiceWorker() {
   if (!('serviceWorker' in navigator)) return null;
   if (swReg) return swReg;
   if (!registering) {
-    registering = navigator.serviceWorker.register('/sw.js').then((r) => {
+    registering = navigator.serviceWorker.register('/sw.js').then(async (r) => {
+      try {
+        await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((res) => setTimeout(res, 6_000)),
+        ]);
+      } catch { /* the registration itself is still worth returning */ }
       swReg = r;
       return r;
     }).catch(() => { registering = null; return null; });
@@ -95,13 +111,15 @@ export function disable() {
   localStorage.setItem(LS_KEY, '0');
 }
 
-// the one door every notification walks through (v3.2.9). The service
-// worker path first (it survives a buried tab and its click carries the
-// deep link); if the worker never registered, the plain constructor takes
-// over — a quieter pipe, but a working one. Never throws into the caller.
-async function fire({ title, body, url = '', tag = 'cmail-note', force = false, inView = false }) {
+// the one door every notification walks through (v3.2.9; v3.3.1 — no gate
+// but the user's own wish and the browser's grant: a real event is never
+// suppressed for being on screen, that was the bug the field named). The
+// service worker path first (it survives a buried tab and its click carries
+// the deep link); if the worker never registered, the plain constructor
+// takes over — a quieter pipe, but a working one. Never throws into the
+// caller.
+async function fire({ title, body, url = '', tag = 'cmail-note' }) {
   if (!notifyEnabled() || !title) return;
-  if (!force && bgOnly() && inView) return;
   const opts = {
     body: body || '',
     icon: 'assets/img/favicon-192.png',
@@ -133,13 +151,13 @@ export async function sendTestNotification() {
     body: t('notifTestBody'),
     url: '#/mail',
     tag: 'cmail-test',
-    force: true,
   });
   return true;
 }
 
 // a letter landed (the keepalive's hook). The decision lives here: wish +
-// grant + the quiet switch — the poll loop never learns about any of it.
+// grant — nothing else (v3.3.1 buried the quiet switch: a letter the owner
+// is watching land is exactly the letter Chrome must announce).
 // v3.3.0 — the freshness gate lives in the poll (the island keeps its own
 // manners); THIS door only asks one question: has THIS letter already
 // spoken? A letter that arrives while the tab was throttled to one timer
@@ -153,7 +171,6 @@ export async function showMailNotification(mail, unreadCount = 0) {
       if (sessionStorage.getItem(LS_SEEN) === mail.id) return; // this letter already spoke
       sessionStorage.setItem(LS_SEEN, mail.id);
     } catch { /* a shy storage — the letter still speaks */ }
-    const inView = !document.hidden && String(location.hash || '').startsWith('#/mail');
     const who = mail.from_name || mail.from_addr || t('islandNewT');
     const n = Number(unreadCount) || 0;
     await fire({
@@ -161,16 +178,15 @@ export async function showMailNotification(mail, unreadCount = 0) {
       body: (mail.subject || t('notifNoSubject')) + (n > 1 ? ` · ${n}` : ''),
       url: `#/mail/m/${mail.id}`,
       tag: 'cmail-new-mail',
-      inView,
     });
   } catch { /* a blocked worker must never break the poll */ }
 }
 
 // a bell moment reached the browser too (v3.2.9) — the bell's feed calls
-// this for every event it has not shown before. `force` rides along: bell
-// moments are announcements by nature, the quiet switch still applies.
-export async function notifyEvent({ title, body = '', url = '', tag = 'cmail-bell', inView = false }) {
-  try { await fire({ title, body, url, tag, inView }); }
+// this for every event it has not shown before. v3.3.1 — announcements are
+// announcements, on screen or not; the old in-view suppression is gone.
+export async function notifyEvent({ title, body = '', url = '', tag = 'cmail-bell' }) {
+  try { await fire({ title, body, url, tag }); }
   catch { /* bookkeeping never becomes noise */ }
 }
 

@@ -4130,40 +4130,33 @@ button.att-card { cursor: pointer; color: var(--fg); }
   white-space: pre-wrap; word-break: break-word;
 }
 
-/* ---------- the audio island (v3.2.9 — the Dynamic Island, told again) ----------
-   One pill hangs from the top edge. Compact, it breathes its equalizer and
-   wears a hair of progress; tapped, it MORPHS — one spring — into the full
-   player: the seek rail that answers the finger and moves the stream once
-   on the release, the queue, volume, speed and a download button that
-   looks like one. Collapsing is the same spring backwards. The play/pause
-   faces crossfade through a class — the icon can never lie about the
-   sound again. Logical properties everywhere, RTL mirrors for free. */
+/* ---------- the audio island (v3.3.1 — built from zero, honestly small) ----------
+   The closed island is ONE content-sized pill: disc, one line of title, the
+   equalizer, its own close. Its width is the width of its own text — it can
+   never span the page, on no device, at no size. The expanded player is a
+   SEPARATE card that hangs under the pill and does not exist until it is
+   opened (display: none, not a half-collapsed grid) — so «closed» is
+   physically nothing but the pill, on every browser, at every size. */
 .island {
   position: fixed; top: calc(var(--shell-top, 76px) + 4px); left: 50%;
-  transform: translateX(-50%) translateY(-160%) scale(.9);
+  transform: translateX(-50%) translateY(-150%);
   z-index: 750;
-  width: min(320px, calc(100vw - 20px));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--bg) 93%, var(--panel-3));
-  border: 1px solid color-mix(in srgb, var(--acc) 26%, var(--stroke));
-  box-shadow: var(--shadow), 0 18px 50px -18px color-mix(in srgb, var(--acc) 40%, rgba(0,0,0,.5));
-  -webkit-backdrop-filter: blur(22px) saturate(1.55); backdrop-filter: blur(22px) saturate(1.55);
-  opacity: 0; pointer-events: none;
-  transition: transform .55s cubic-bezier(.22,1.4,.36,1), opacity .28s var(--ease),
-    width .45s cubic-bezier(.22,1.2,.36,1), border-radius .45s var(--ease);
-  overflow: hidden; isolation: isolate;
+  width: max-content; max-width: min(92vw, 380px);
+  pointer-events: none;
+  isolation: isolate;
+  opacity: 0;
+  transition: transform .55s cubic-bezier(.22,1.4,.36,1), opacity .3s var(--ease);
 }
-.island.is-in { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0) scale(1); }
-.island.is-open { width: min(430px, calc(100vw - 16px)); border-radius: 26px; }
+.island.is-in { opacity: 1; transform: translateX(-50%) translateY(0); }
 .island::before {
-  content: ''; position: absolute; inset: -44%; z-index: -1;
+  content: ''; position: absolute; inset: -42%; z-index: -1; border-radius: 999px;
   background:
     radial-gradient(42% 55% at 24% 62%, color-mix(in srgb, var(--acc) 32%, transparent), transparent 70%),
     radial-gradient(36% 48% at 78% 28%, color-mix(in srgb, #7c6cff 24%, transparent), transparent 72%);
-  filter: blur(14px); opacity: .28;
+  filter: blur(14px); opacity: .3;
   animation: islandAurora 16s linear infinite;
 }
-.island.is-playing::before { opacity: .58; }
+.island.is-playing::before { opacity: .6; }
 @keyframes islandAurora {
   0%   { transform: rotate(0deg) scale(1); }
   50%  { transform: rotate(180deg) scale(1.16); }
@@ -4171,28 +4164,35 @@ button.att-card { cursor: pointer; color: var(--fg); }
 }
 @media (prefers-reduced-motion: reduce) { .island::before { animation: none; } }
 
-/* — the compact face — */
+/* — the pill: the whole closed state, plus its own X — */
 .island__mini {
-  position: relative; z-index: 2; width: 100%;
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 14px; border: 0; background: none; cursor: pointer;
-  color: var(--fg); text-align: start; min-height: 52px;
-  transition: opacity .25s var(--ease);
+  pointer-events: auto; position: relative;
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 12px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 93%, var(--panel-3));
+  border: 1px solid color-mix(in srgb, var(--acc) 26%, var(--stroke));
+  box-shadow: var(--shadow), 0 14px 40px -16px color-mix(in srgb, var(--acc) 42%, rgba(0,0,0,.5));
+  -webkit-backdrop-filter: blur(22px) saturate(1.55); backdrop-filter: blur(22px) saturate(1.55);
 }
-.island.is-open .island__mini { position: absolute; opacity: 0; pointer-events: none; }
+.island__face {
+  display: flex; align-items: center; gap: 9px;
+  min-width: 0; border: 0; background: none; cursor: pointer; padding: 0;
+  color: var(--fg); text-align: start;
+}
 .island__disc {
-  flex: none; width: 34px; height: 34px; border-radius: 50%;
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
   display: grid; place-items: center; color: #fff;
   background: linear-gradient(140deg, color-mix(in srgb, var(--acc) 88%, #fff), var(--acc));
   box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--acc) 70%, transparent);
 }
-.island__disc .icn { width: 15px; height: 15px; }
+.island__disc .icn { width: 14px; height: 14px; }
 .island.is-playing .island__disc .icn { animation: islandSpin 3.4s linear infinite; }
 @keyframes islandSpin { to { transform: rotate(360deg); } }
-.island__meta { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.35; }
-.island__title { font-size: 12.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.island__sub { font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.island__eq { display: none; align-items: flex-end; gap: 2px; height: 16px; flex: none; }
+.island__meta { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; line-height: 1.32; }
+.island__title { font-size: 12.5px; font-weight: 800; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.island__sub { font-size: 10.5px; color: var(--faint); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.island__eq { display: none; align-items: flex-end; gap: 2px; height: 15px; flex: none; }
 .island.is-playing .island__mini .island__eq { display: inline-flex; }
 .island__eq i { width: 3px; height: 30%; border-radius: 2px; background: var(--acc); opacity: .85; }
 .island.is-playing .island__eq i { animation: islandEq 1.05s ease-in-out infinite; }
@@ -4201,27 +4201,44 @@ button.att-card { cursor: pointer; color: var(--fg); }
 .island.is-playing .island__eq i:nth-child(3) { animation-delay: .09s; height: 40%; }
 .island.is-playing .island__eq i:nth-child(4) { animation-delay: .27s; height: 72%; }
 @keyframes islandEq { 0%, 100% { transform: scaleY(.5); } 50% { transform: scaleY(1); } }
-.island__hair { position: absolute; inset-inline: 18px 18px; bottom: 3px; height: 2px; border-radius: 2px;
+.island__pillx {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
+  display: grid; place-items: center; color: var(--faint); background: transparent;
+  transition: color .2s, background .2s, transform .15s;
+}
+.island__pillx:hover { color: var(--fg); background: var(--hover); }
+.island__pillx:active { transform: scale(.86); }
+.island__pillx .icn { width: 12px; height: 12px; }
+.island__hair { position: absolute; inset-inline: 16px 16px; bottom: 3px; height: 2px; border-radius: 2px;
   background: color-mix(in srgb, var(--acc) 18%, transparent); overflow: hidden; }
 .island__hair i { display: block; height: 100%; width: 0; background: var(--acc); border-radius: 2px;
   transition: width .12s linear; }
 
-/* — the expanded face — */
+/* — the expanded card: does not exist until it is opened — */
 .island__full {
-  position: relative; z-index: 2;
-  display: grid; grid-template-rows: 0fr; opacity: 0;
-  transition: grid-template-rows .45s cubic-bezier(.22,1.2,.36,1), opacity .3s var(--ease);
+  pointer-events: auto;
+  position: absolute; top: calc(100% + 8px); left: 50%;
+  transform: translateX(-50%);
+  width: min(430px, calc(100vw - 16px));
+  max-height: calc(100vh - var(--shell-top, 76px) - 72px);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  display: none;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--bg) 94%, var(--panel-3));
+  border: 1px solid color-mix(in srgb, var(--acc) 24%, var(--stroke));
+  box-shadow: var(--shadow), 0 24px 70px -20px color-mix(in srgb, var(--acc) 45%, rgba(0,0,0,.55));
+  -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
+  transform-origin: top center;
 }
-.island.is-open .island__full { grid-template-rows: 1fr; opacity: 1; }
-/* v3.3.0 — ONE clip row: every expanded-face element lives inside it. The
-   old build hung them as direct grid children, so the 0fr collapse only
-   ever sized the first row and the rest grew to natural height — the
-   «collapsed» island stayed a 320×376 blob painted over the page. */
-.island__clip { overflow: hidden; min-height: 0; }
-.island.is-open {
-  overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin;
-  max-height: calc(100vh - var(--shell-top, 76px) - 12px);
+.island.is-open .island__full { display: block; animation: islandCardIn .42s cubic-bezier(.22,1.3,.36,1) both; }
+.island.is-closing .island__full { display: block; animation: islandCardOut .22s var(--ease) both; pointer-events: none; }
+@keyframes islandCardIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(.94); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes islandCardOut {
+  from { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.95); }
 }
 .island__head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 4px; }
 .island__who { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.4; }
@@ -4349,17 +4366,20 @@ button.att-card { cursor: pointer; color: var(--fg); }
 
 /* — phones — */
 @media (max-width: 700px) {
-  .island { top: calc(var(--shell-top, 76px) + 2px); width: min(300px, calc(100vw - 14px)); }
-  .island.is-open { width: calc(100vw - 12px); }
+  .island { top: calc(var(--shell-top, 76px) + 2px); max-width: min(94vw, 340px); }
+  .island__full { width: calc(100vw - 12px); }
+  .island__title, .island__sub { max-width: 120px; }
   .island__disc2 { width: 76px; height: 76px; }
   .island__vol { width: 58px; }
 }
 @media (max-height: 640px) {
+  .island__full { max-height: calc(100vh - var(--shell-top, 76px) - 56px); }
   .island__queue { max-height: 110px; }
   .island__disc2 { width: 64px; height: 64px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .island, .island__full, .island__mini { transition-duration: .01s; }
+  .island, .island__face, .island__pillx, .island__dl, .island__chevron, .island__close { transition-duration: .01s; }
+  .island.is-open .island__full, .island.is-closing .island__full { animation-duration: .01s; }
   .island.is-playing .island__disc .icn,
   .island.is-playing .island__disc2 .icn,
   .island.is-playing .island__eq i,
@@ -4627,10 +4647,18 @@ html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
 .cur-fx.is-in { opacity: 1; }
 .cur-fx.is-text { opacity: 0; }
 
-/* the design itself — a glass bead that carries the glyph and breathes */
+/* the design itself — a glass bead that carries the glyph and breathes.
+   v3.3.1 — the wardrobe learned a size dial: every face measures itself
+   against --cur-scale (a standard range, small / standard / large), so the
+   pointer can be calmed down or made present without losing its shape.
+   The dial's variable is set ON THE DOCUMENT ELEMENT and simply inherits —
+   a local `--cur-scale: 1` here would override the dial and freeze every
+   face at the middle stop (the v3.3.1 suite caught exactly that). */
 .cur-fx__dot {
-  position: absolute; top: 0; left: 0; width: 26px; height: 26px;
-  margin: -13px 0 0 -13px; border-radius: 50%;
+  position: absolute; top: 0; left: 0;
+  width: calc(26px * var(--cur-scale, 1)); height: calc(26px * var(--cur-scale, 1));
+  margin: calc(-13px * var(--cur-scale, 1)) 0 0 calc(-13px * var(--cur-scale, 1));
+  border-radius: 50%;
   display: grid; place-items: center;
   color: var(--cur-c, var(--acc));
   background: color-mix(in srgb, var(--cur-c, var(--acc)) 24%, rgba(255, 255, 255, .09));
@@ -4641,12 +4669,14 @@ html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
   transition: transform .16s var(--ease);
   animation: curBreathe 2.6s ease-in-out infinite;
 }
-.cur-fx__dot svg { width: 13px; height: 13px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
+.cur-fx__dot svg { width: calc(13px * var(--cur-scale, 1)); height: calc(13px * var(--cur-scale, 1)); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
 @keyframes curBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 
 /* the halo — over everything one can press */
 .cur-fx__halo {
-  position: absolute; top: 0; left: 0; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  position: absolute; top: 0; left: 0;
+  width: calc(40px * var(--cur-scale, 1)); height: calc(40px * var(--cur-scale, 1));
+  margin: calc(-20px * var(--cur-scale, 1)) 0 0 calc(-20px * var(--cur-scale, 1));
   border-radius: 50%;
   border: 1.5px solid color-mix(in srgb, var(--cur-c, var(--acc)) 55%, transparent);
   opacity: 0; transform: scale(.5);
@@ -4657,7 +4687,9 @@ html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
 
 /* the burst — while the button is down (the ring flies once per press) */
 .cur-fx__burst {
-  position: absolute; top: 0; left: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  position: absolute; top: 0; left: 0;
+  width: calc(44px * var(--cur-scale, 1)); height: calc(44px * var(--cur-scale, 1));
+  margin: calc(-22px * var(--cur-scale, 1)) 0 0 calc(-22px * var(--cur-scale, 1));
   border-radius: 50%; border: 2px solid color-mix(in srgb, var(--cur-c, var(--acc)) 70%, transparent);
   opacity: 0;
 }
@@ -4665,12 +4697,16 @@ html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
 
 /* the spark — while a request is in flight, one orbiting companion */
 .cur-fx__spark {
-  position: absolute; top: 0; left: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  position: absolute; top: 0; left: 0;
+  width: calc(46px * var(--cur-scale, 1)); height: calc(46px * var(--cur-scale, 1));
+  margin: calc(-23px * var(--cur-scale, 1)) 0 0 calc(-23px * var(--cur-scale, 1));
   opacity: 0; transition: opacity .2s var(--ease);
   animation: curOrbit 1.05s linear infinite;
 }
 .cur-fx__spark::before {
-  content: ''; position: absolute; top: 0; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  content: ''; position: absolute; top: 0; left: 50%;
+  width: calc(6px * var(--cur-scale, 1)); height: calc(6px * var(--cur-scale, 1));
+  margin: calc(-3px * var(--cur-scale, 1)) 0 0 calc(-3px * var(--cur-scale, 1));
   border-radius: 50%; background: var(--cur-c, var(--acc));
   box-shadow: 0 0 8px 1px color-mix(in srgb, var(--cur-c, var(--acc)) 80%, transparent);
 }

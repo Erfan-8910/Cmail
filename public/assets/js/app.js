@@ -17,7 +17,7 @@ import { renderInto as renderAlerts, syncAlertChrome } from './health.js';
 import { lockNow, maybeLock, isLocked, forceLockUI } from './lockscreen.js';
 import { initNotifications, showMailNotification } from './notify.js';
 import { bellButton, stopBell } from './bell.js';
-import { applyCursor, installCursorStates } from './cursors.js';
+import { applyCursor, applyCursorSize, installCursorStates } from './cursors.js';
 
 const app = document.getElementById('app');
 const pillbar = document.getElementById('pillbar');
@@ -780,6 +780,9 @@ export function updateUnreadBadge() {
   window.__cmailBooted = true;
   // v3.2.8 — the pointer's wardrobe choice lands before anything paints,
   // so the cursor never flickers from the OS default into the picked face
+  // v3.3.1 — and the size dial lands with it (a standard range: small,
+  // standard, large), remembered from the last boot
+  applyCursorSize(localStorage.getItem('cmail_cursor_size') ?? 'standard');
   applyCursor(localStorage.getItem('cmail_cursor') ?? 'default');
   // v3.2.9 — the wardrobe's live states (busy while a request runs, press
   // while the button is down) ride the same choice, app-wide

@@ -1,4 +1,4 @@
-// Cmail — the admin bell (v3.2.9 — every moment speaks twice).
+// Cmail — the admin bell (v3.3.1 — a counter that keeps its own word).
 // A little glass bell at the top of the page, for the owner's eyes only.
 // The worker records the moments that matter (a letter landed, a temp
 // inbox was swept away, retention let old mail go, the disk hit its
@@ -12,6 +12,13 @@
 // owner's rule: «whatever reaches the system notifications reaches the
 // user as well»). One poll every 20 s while an admin session lives —
 // buried tab included; that is the whole point of a notification.
+// v3.3.1 — the field called the counter «confused, saying nonsense» and
+// the audit agreed: the live wire could deliver an event the 20-second
+// poll had already counted, and the badge climbed a second time (then the
+// next poll pulled it back down — up, down, up: nonsense). The feed now
+// counts an event ONLY when the current snapshot has never seen its id,
+// the stream's payload is forgiven for arriving as an older worker's raw
+// string, and `seen` is normalized to a real boolean before any decision.
 
 import { api, state } from './api.js';
 import { t } from './i18n.js';
@@ -84,9 +91,20 @@ function startStream() {
   es.onerror = () => { /* EventSource reconnects itself; the poll covers the gap */ };
 }
 
-// one event walked in through the wire (or the poll — the same door)
+// one event walked in through the wire (or the poll — the same door).
+// v3.3.1 — the badge only ever counts a moment the current snapshot has
+// never met: the wire's three-second look into the database can lose the
+// race against the 20-second poll, and a moment both of them saw must be
+// ONE moment, not two (that double count, corrected twenty seconds later,
+// was exactly the «nonsense numbers» the field reported).
 function ingestEvent(ev) {
   if (!ev?.id) return;
+  // an older worker's line arrives with the papers as a raw string and
+  // `seen` as a bare number — forgive both before any decision is made
+  if (typeof ev.data === 'string') {
+    try { ev.data = JSON.parse(ev.data); } catch { ev.data = {}; }
+  }
+  ev.seen = !!ev.seen;
   if (toldIds === null) {
     // the stream opened before the first poll: everything it says here is
     // backlog, the same baseline rule the poll follows
@@ -100,13 +118,14 @@ function ingestEvent(ev) {
   lastTold = Math.max(lastTold, ev.at ?? 0);
   // the feed grows one row (newest first), the badge climbs, the panel paints
   if (data) {
-    data.events = [ev, ...(data.events ?? [])].slice(0, 30);
-    if (!ev.seen) data.unseen = (data.unseen ?? 0) + 1;
+    const known = (data.events ?? []).some((x) => x.id === ev.id);
+    data.events = [ev, ...(data.events ?? []).filter((x) => x.id !== ev.id)].slice(0, 30);
+    if (!ev.seen && !known) data.unseen = (data.unseen ?? 0) + 1;
     paintAll();
   }
   const d = describeEvent(ev);
   if (!d.jump) return;
-  notifyEvent({ title: d.title, body: d.sub, url: d.jump, tag: `cmail-bell-${ev.id}`, inView: !document.hidden });
+  notifyEvent({ title: d.title, body: d.sub, url: d.jump, tag: `cmail-bell-${ev.id}` });
 }
 
 async function refreshBell() {
@@ -141,7 +160,6 @@ function tellChrome() {
     lastTold = events[0]?.at ?? 0;
     return;
   }
-  const inView = !document.hidden;
   let said = 0;
   for (const ev of events) {
     if (ev.seen || toldIds.has(ev.id) || (ev.at ?? 0) < lastTold) continue;
@@ -155,7 +173,6 @@ function tellChrome() {
       body: d.sub,
       url: d.jump,
       tag: `cmail-bell-${ev.id}`,
-      inView,
     });
   }
   if (events[0]?.at) lastTold = Math.max(lastTold, events[0].at);

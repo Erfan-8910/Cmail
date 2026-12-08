@@ -10,13 +10,20 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 // fallback (3.0.0) no matter what actually shipped. Now the build itself
 // tells the truth.
 declare const __CM_BUILD_VERSION__: string;
-const BUILT_VERSION: string = typeof __CM_BUILD_VERSION__ === 'string' ? __CM_BUILD_VERSION__ : '3.2.9';
+// v3.3.1 — the BUILT version is the truth and wins: the deployment var
+// (env.APP_VERSION) goes stale the moment a release is cut with an old
+// wrangler.jsonc, and the version chip beside the logo then reported an
+// old release forever — exactly what the field saw. The env var remains
+// only as the fallback for a hand-pasted bundle built before the stamp
+// existed.
+const BUILT_VERSION: string = typeof __CM_BUILD_VERSION__ === 'string' ? __CM_BUILD_VERSION__ : '3.3.1';
 
-// the honest version: the env var wins when the deployment pipeline set it,
-// the build-time stamp answers everywhere else (dashboard paste, wrangler
-// dev, tests) — the two are written from the same source in the build
+// the honest version: the build-time stamp answers everywhere (dashboard
+// paste, wrangler dev, tests); the env var only speaks when the bundle
+// carries no stamp at all — the two are written from the same source in
+// the build
 export function appVersion(env?: { APP_VERSION?: string }): string {
-  return env?.APP_VERSION || BUILT_VERSION;
+  return BUILT_VERSION || env?.APP_VERSION || '';
 }
 
 export type Env = {

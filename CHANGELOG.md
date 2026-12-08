@@ -1,8 +1,58 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-330) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-331) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.3.1 — 2026-12-08
+
+**The counter keeps its word, Chrome speaks the instant a letter lands, and
+the island is a pill again.** Built from the field: the bell's badge counted
+moments the poll had already counted (up, down, up — nonsense); a real letter
+never rang Chrome while the Settings test always did (two doors the live path
+had and the test did not); the music island's closed state still seized the
+page (rebuilt from zero); the version beside the logo went stale (the build
+stamp is the truth now). And the cursor wears a size — small, standard, large.
+
+### The bell's badge counts each moment once
+- the SSE wire reads the event log every 3 s and the 20 s poll reads it too —
+  an event both saw was counted twice, and the next poll pulled the badge back
+  down: the «nonsense numbers» report, reproduced and fixed
+- the badge counts a moment **only when the current snapshot has never met its
+  id**; the stream payload arrives **parsed and boolean-typed** (the raw JSON
+  string and the bare 0/1 `seen` once painted garbage rows and misread the
+  seen-flag), and the client still forgives an older worker's raw shape
+
+### A real letter always rings
+- the «stay quiet while the panel is in view» switch is **gone** — it
+  swallowed every event the user was watching arrive, while the test button
+  (`force`) bypassed it; the standing rule wins: every announcement reaches
+  the user at once
+- the service-worker registration now waits for the worker to be **truly
+  active** (bounded by 6 s, never hanging) — a registration that answered
+  early made `showNotification` throw, and Android has no plain-constructor
+  fallback, so the moment died in silence
+
+### The island, built from zero: the pill IS the closed island
+- the closed state is one **content-sized capsule** (disc, one line of title,
+  the equalizer, its own X) whose width is the width of its own text — it can
+  never span the page, on no device, at no size
+- the expanded player is a **separate card** that hangs under the pill and
+  **does not exist until opened** (`display: none` — no grid-0fr tricks, no
+  shrinking wrapper); the pill tap toggles, a press outside stands the card
+  down, Escape collapses first and closes second
+
+### The cursor wears a size (a standard range)
+- small / standard / large — one CSS variable (`--cur-scale`) every face
+  measures itself against; the dial lands instantly, rides every design, and
+  is remembered for every boot (three stops under the design tiles in
+  Settings → Appearance)
+
+### The version beside the logo tells the truth
+- `appVersion()` no longer lets the deployment's `APP_VERSION` var outrank the
+  build-stamped version (a stale wrangler var reported an old release
+  forever); the build stamp wins, the env var only answers for bundles built
+  before the stamp existed
 
 ## 3.3.0 — 2026-12-08
 

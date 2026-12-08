@@ -6,8 +6,8 @@ import { setTheme, setAccent, updateLockBadge, refreshLockBadge } from '../app.j
 import { invalidatePrintLogo } from '../print.js';
 import { healthPane } from '../health.js';
 import { sharePane } from './share.js';
-import { notifySupported, permissionState, notifyEnabled, requestEnable, disable as disableNotify, sendTestNotification, bgOnly, setBgOnly, onPermissionChange } from '../notify.js';
-import { CURSORS, currentCursor, applyCursor, cursorPreview, HAS_DESIGN } from '../cursors.js';
+import { notifySupported, permissionState, notifyEnabled, requestEnable, disable as disableNotify, sendTestNotification, onPermissionChange } from '../notify.js';
+import { CURSORS, CURSOR_SIZES, currentCursor, applyCursor, currentCursorSize, applyCursorSize, cursorPreview, HAS_DESIGN } from '../cursors.js';
 
 // the active settings tab survives re-renders (mood switching redraws the pane)
 let settingsTab = '';
@@ -285,15 +285,11 @@ async function notificationsPane() {
         : h('button', { class: 'chip chip--iconed', onclick: doEnable, disabled: !supported || perm === 'denied' ? '' : null }, icon('bellRing'), t('notifEnable')),
       permChip()));
 
-  // only speak when the panel itself cannot: the inbox on screen already
-  // announces arrivals with its own island
-  const bgRow = h('div', { class: 'set-row set-row--tight' },
-    h('div', {},
-      h('div', { class: 'set-row__t' }, t('notifBgOnlyT')),
-      h('div', { class: 'set-row__d' }, t('notifBgOnlyD'))),
-    h('div', { class: 'row' },
-      h('button', { class: `chip chip--iconed ${bgOnly() ? 'is-on' : ''}`, onclick: () => { setBgOnly(!bgOnly()); vibrate(5); redraw(); } },
-        icon(bgOnly() ? 'check' : 'x'), bgOnly() ? t('notifOn') : t('notifOff'))));
+  // v3.3.1 — the «quiet while in view» switch is gone: the owner's rule is
+  // that every announcement arrives at once, and a switch that swallowed
+  // real events while the inbox stood on screen was exactly the bug the
+  // field reported. The card now reads: the toggle, the permission chip,
+  // the test — and nothing between a moment and its announcement.
 
   const testBtn = h('button', { class: 'btn btn--sm btn--primary', disabled: enabled() ? null : '' , onclick: async () => {
     vibrate(6);
@@ -317,10 +313,12 @@ async function notificationsPane() {
   return pane;
 }
 
-// ---------- the cursor wardrobe (v3.2.8) ----------
+// ---------- the cursor wardrobe (v3.2.8; v3.3.1 — the size dial) ----------
 // every design is a tile: the drawing itself as the preview, its name under
 // it, the active one lit. The tap applies instantly — the pointer changes
-// before the eye reaches the toast.
+// before the eye reaches the toast. Under the grid, one quiet row of three
+// size stops (small · standard · large): the same standard range on every
+// design, remembered for every boot.
 function cursorCard() {
   const grid = h('div', { class: 'cursor-grid' });
   function draw() {
@@ -342,10 +340,31 @@ function cursorCard() {
     }
   }
   draw();
+
+  // v3.3.1 — the size dial: three chips, one standard range
+  const sizeRow = h('div', { class: 'row' });
+  function drawSizes() {
+    clear(sizeRow);
+    for (const s of CURSOR_SIZES) {
+      const on = currentCursorSize() === s.id;
+      sizeRow.append(h('button', {
+        class: `chip chip--iconed ${on ? 'is-on' : ''}`,
+        'aria-pressed': String(on),
+        onclick: () => { applyCursorSize(s.id); vibrate(5); drawSizes(); },
+      }, icon(on ? 'check' : 'maximize'), t(s.key)));
+    }
+  }
+  drawSizes();
+
   return h('div', { class: 'glass card set-card' },
     h('h3', { class: 'set-card__t' }, icon('mouse'), t('cursorCardTitle')),
     h('p', { class: 'small muted set-card__d' }, t('cursorCardD')),
-    grid);
+    grid,
+    h('div', { class: 'set-row set-row--tight', style: { marginTop: '12px' } },
+      h('div', {},
+        h('div', { class: 'set-row__t' }, t('cursorSizeT')),
+        h('div', { class: 'set-row__d' }, t('cursorSizeD'))),
+      sizeRow));
 }
 
 // ---------- mood picker — twelve palettes, named by their color ----------

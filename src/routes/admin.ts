@@ -603,8 +603,15 @@ app.get('/stream', requireAdmin, (c) => {
           ).bind(since).all<{ id: string; kind: string; data: string; created_at: number; seen: number }>();
           for (const r of results ?? []) {
             since = Math.max(since, r.created_at);
+            // v3.3.1 — the wire speaks the SAME shape the /bell feed speaks:
+            // the papers arrive PARSED (the raw string once painted garbage
+            // rows until the next poll corrected them) and `seen` arrives a
+            // real boolean (a bare 0 once read as «unseen» forever). One
+            // shape, both doors — the client can trust either.
+            let parsed: Record<string, unknown> = {};
+            try { parsed = JSON.parse(r.data); } catch { /* a broken line stays nameless */ }
             push(`id: ${r.id}\n`);
-            push(`data: ${JSON.stringify({ id: r.id, kind: r.kind, data: r.data, at: r.created_at, seen: r.seen })}\n\n`);
+            push(`data: ${JSON.stringify({ id: r.id, kind: r.kind, data: parsed, at: r.created_at, seen: !!r.seen })}\n\n`);
           }
           push(': ping\n\n');
           await new Promise((r2) => setTimeout(r2, 3000));
