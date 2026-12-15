@@ -1,8 +1,69 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-331) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-332) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.3.2 — 2026-12-15
+
+**The send section finally speaks the provider's language.** One field report
+drove this release: a letter that would not send — the API key correct, the
+domain registered in Cmail — while the corner toast said the email form was
+wrong and a 422 glared from the detail. The 422 was never Cmail's own answer:
+it was the provider (Brevo/Resend) refusing a sender whose domain it had
+never heard of, and the composer happily offering every mailbox as the From.
+Sending is now domain-bound to the registered sending services, those
+services are many (many sender emails, many API keys), and every one of them
+can be checked with the user's own eyes — before anything is saved.
+
+### The 422, solved from the root
+- the composer's From selector used to list **every** mailbox on every
+  verified domain; the letter rode the global `sending_from_email` anyway,
+  and when the provider did not know that sender's domain it answered
+  **422 validation_error** — wrapped as a cryptic «send failed — resend_422»
+  toast while the user had done everything right
+- now `/api/emails/send` **resolves the sending identity whose domain equals
+  the chosen mailbox's domain**; no match is a 400 `domain_not_sending` with
+  the list of domains that CAN send, said **before** the provider is called
+- the composer itself asks `/api/emails/sendable-domains` first: mailboxes on
+  registered domains stay selectable, the rest wear «domain not registered»
+  and lose their click when a registered sender exists; the registered
+  domains sit under the picker in plain sight, and a From-row error line
+  carries the server's verdict next to the field it belongs to
+
+### Many sender emails, many API keys
+- the single (provider + key + from) quartet grew into **sending
+  identities**: one provider, one sealed API key, one sender email each, up
+  to ten — every domain its own service
+- the settings pane's sending card is rebuilt around the list: add, fill,
+  remove, save; keys ride sealed (AES-GCM, the same vault cipher) and a
+  saved key is only ever replaced, never echoed
+- the legacy four settings keep working — an instance set up before 3.3.2
+  answers as one identity until the panel saves the list; the setup wizard's
+  legacy write folds itself into the identity store; the first identity
+  mirrors back into the legacy settings so the wizard and the health panel
+  keep answering the same truth
+
+### The API check — see it with your own eyes
+- each identity row carries **«Check API»**: the provider is asked over its
+  own read endpoints (Brevo `GET /v3/senders`, Resend `GET /v3/domains`) —
+  **no letter is sent**; the verdict lands as two plain lines — the key is
+  valid / was rejected, the sender/domain is registered / not registered —
+  plus the provider's own list of senders or domains with their verified
+  state, exactly as the service reported it
+- a **freshly typed key can be checked before it is saved**; admin-only,
+  rate-limited with the same brake as the test send (10 / 10 min / IP)
+- the real-letter test stays: «send test as» picks the service, the letter
+  rides that identity
+
+### Also fixed
+- `sending_ready` (the compose lock everywhere) is now the identities' truth:
+  at least one service with a key and a sender email; the diagnostics panel
+  and `/api/setup/status` answer from the same source
+
+Tested: `tsc` clean, i18n parity **1083/1083**, the security matrix green on
+a fresh local install (113/113, the send and test-send storms included), the
+bundle built with the 3.3.2 stamp.
 
 ## 3.3.1 — 2026-12-08
 
