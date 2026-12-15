@@ -2529,10 +2529,11 @@ export async function openCompose(prefill = {}) {
   // the providers used to answer — here it is said in plain sight instead.
   // null (endpoint unreachable) keeps the old behaviour, no gating.
   if (!Array.isArray(state.sendDomains)) {
-    state.sendDomains = await api.get('/api/emails/sendable-domains')
-      .then((r) => (Array.isArray(r.domains) ? r.domains : null))
-      .catch(() => null);
+    const r = await api.get('/api/emails/sendable-domains').catch(() => null);
+    state.sendDomains = r && Array.isArray(r.domains) ? r.domains : null;
+    state.sendSenders = r && Array.isArray(r.senders) ? r.senders : [];
   }
+  const senders = Array.isArray(state.sendSenders) ? state.sendSenders : [];
   const domOfAddr = (a) => String(a?.address ?? '').split('@')[1]?.trim().toLowerCase() ?? '';
   const sendList = Array.isArray(state.sendDomains) ? state.sendDomains : null;
   const canSend = (a) => !sendList || sendList.includes(domOfAddr(a));
@@ -2577,6 +2578,33 @@ export async function openCompose(prefill = {}) {
   };
   fromSel.addEventListener('change', () => { syncFromAva(); saveDraft(); });
   syncFromAva();
+
+  // v3.3.3 — the letter names the service that carries it. One line under
+  // the From row shows the exact API + sender email; several services on
+  // one domain become a real, visible choice instead of a silent guess.
+  const provLabel = (p) => (String(p) === 'resend' ? 'Resend' : 'Brevo');
+  const viaWrap = h('div', { class: 'compose__viarow hidden' });
+  let viaSel = null;
+  const drawVia = () => {
+    clear(viaWrap);
+    viaSel = null;
+    const a = state.addresses.find((x) => x.id === fromSel.value);
+    if (!a || !sendList || !sendList.includes(domOfAddr(a))) { viaWrap.classList.add('hidden'); return; }
+    const matched = senders.filter((s) => domOfAddr({ address: s.from_email ?? '' }) === domOfAddr(a));
+    if (!matched.length) { viaWrap.classList.add('hidden'); return; }
+    viaWrap.classList.remove('hidden');
+    if (matched.length === 1) {
+      viaWrap.append(
+        h('span', { class: 'faint' }, `${t('composeVia')}:`),
+        h('span', { class: 'compose__viachip mono ltr' }, icon('key'), `${provLabel(matched[0].provider)} · ${matched[0].from_email}`));
+    } else {
+      viaSel = h('select', { class: 'input compose__via-sel ltr', 'aria-label': t('composeVia') },
+        matched.map((s) => h('option', { value: s.id }, `${provLabel(s.provider)} · ${s.from_email}${s.from_name ? ` — ${s.from_name}` : ''}`)));
+      viaWrap.append(h('span', { class: 'faint' }, `${t('composeVia')}:`), viaSel);
+    }
+  };
+  fromSel.addEventListener('change', drawVia);
+  drawVia(); // the boot pick already sits in the selector
 
   const to = h('input', { class: 'input ltr compose__in', placeholder: 'name@example.com', value: useSaved ? (saved.to ?? '') : (prefill.to ?? '') });
   const subj = h('input', { class: 'input compose__in', placeholder: t('subject'), value: useSaved ? (saved.subject ?? '') : (prefill.subject ?? '') });
@@ -2793,6 +2821,7 @@ export async function openCompose(prefill = {}) {
         h('div', { class: 'compose__line' },
           h('span', { class: 'compose__k' }, t('from')),
           h('div', { class: 'compose__v compose__fromrow' }, fromAva, fromSel, fromErr)),
+        viaWrap,
         ...(fromNote ? [fromNote] : []),
         h('div', { class: 'compose__line' },
           h('span', { class: 'compose__k' }, t('to_')),
@@ -2871,6 +2900,7 @@ export async function openCompose(prefill = {}) {
     try {
       const r = await api.post('/api/emails/send', {
         from_address_id: fromSel.value, to: toVal, subject: subj.value, text: body.value,
+        ...(viaSel && viaSel.value ? { identity_id: viaSel.value } : {}),
         ...(ccRow.style.display !== 'none' && ccIn.value.trim() ? { cc: ccIn.value } : {}),
         ...(bccRow.style.display !== 'none' && bccIn.value.trim() ? { bcc: bccIn.value } : {}),
         attachments: atts.map((a) => ({ filename: a.name, content_type: a.type, content_b64: a.b64 })),

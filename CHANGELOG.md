@@ -1,8 +1,55 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-332) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-333) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.3.3 — 2026-12-15
+
+**The sending room learns to guide.** The 3.3.2 fix answered the 422; this
+release answers the room around it. The same user conversation produced
+three asks: the pane must walk a beginner through the provider work, the
+composer must say which API and address will send (and let the user pick),
+and the Spam folder deserves an honest answer.
+
+### The guided sending room
+- the pane opens with **three numbered steps** and the provider's own
+  doors: register the sender/domain at the provider first (Brevo's
+  domain-auth guide, Resend's Domains page), then type the FULL address
+  with the @, then the key + «Check API» (both providers' API-key pages
+  linked)
+- every field wears a **real label**; the sender-email field **echoes its
+  domain** underneath while typing — the exact string the provider will
+  verify — and says plainly «a bare domain is not enough» when the @ is
+  missing
+- the «add service» gesture is a full-width dashed card; the save row
+  carries its own hint; the test send and the API check keep working
+  exactly as before
+
+### The composer names the service
+- `/api/emails/sendable-domains` returns the **senders with ids**; the
+  compose sheet shows a «Sending via» line — the exact provider + sender
+  email behind the chosen mailbox — and a real select when several
+  services share one domain
+- the choice rides to `/api/emails/send` as `identity_id`; it is honoured
+  only when its domain still matches the mailbox, and a stale id falls
+  back to the domain match — never a cross-domain send
+- the `domain_not_sending` detail now lists each domain once, however many
+  services share it
+
+### The Spam answer
+- every letter rides with a well-formed **Message-ID rooted at the
+  sender's domain** and an **X-Mailer** mark, as custom headers both
+  providers pass through (Brevo `headers`, Resend `headers`)
+- the settings pane grows a **deliverability card**: what SPF/DKIM/DMARC
+  do, the per-provider steps (Brevo code + DKIM CNAMEs + DMARC with the
+  Cloudflare grey-cloud warning; Resend `resend._domainkey` + SPF + MX
+  from its Records tab), a copyable DMARC starter record, and five habits
+  in the user's own hands — Cmail already sends text + HTML together
+
+Tested: `tsc` clean, i18n parity **1116/1116**, the security matrix
+**113/113** on a fresh local install, the v3.3.2 send-gate suite **21/21**,
+the new v3.3.3 suite **15/15**, the bundle built with the 3.3.3 stamp.
 
 ## 3.3.2 — 2026-12-15
 

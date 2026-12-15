@@ -119,7 +119,7 @@ Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxe
 
 **Settings → General** *(admin)*: app name, default TTL for temp inboxes, address cap, session length, retention — plus a stats strip and a manual cleanup button.
 
-**Settings → Outgoing mail** *(admin, optional)*: provider, API key, sender, and the test probe.
+**Settings → Outgoing mail** *(admin, optional)*: the guided sending room. Three numbered steps lead the form — register the sender at the provider first (direct links into Brevo's domain-auth guide and Resend's Domains page), type the **full sender address with the @** (the field echoes its domain as you type and warns when a bare domain arrives), then paste the API key and press **Check API** to see the key and the sender turn green with your own eyes. Each service is a card: one provider + one sender email + one sealed API key, as many as you need — several services may share one domain. **Test send** rides the chosen service. A **deliverability card** closes the room: what SPF/DKIM/DMARC do, the per-provider DNS steps (with the Cloudflare grey-cloud warning for Brevo's DKIM), a copyable DMARC starter record and the habits that keep letters out of Spam. In the composer, a «Sending via» line names the exact service that will carry the letter — a real picker when several share one domain.
 
 ## System health — the control room
 
@@ -159,7 +159,7 @@ Banners dismiss with the ✕ and come back only if the problem does.
 | Mail stopped arriving after an update | database behind the worker (old columns) | Settings → System health → **Repair everything** — delivery never stopped in the meantime |
 | "This domain has not finished registration" | the domain's wizard is unfinished | Domains panel → **Continue** — the wizard reopens at the saved stage |
 | The verification code never arrives | the mail route is still closed | wizard step 2: check Email Routing and Catch-all, grab a fresh code |
-| Outgoing mail fails | key/sender | Settings → Outgoing mail → Test; the sender domain must be verified on the provider |
+| Outgoing mail fails | key/sender | Settings → Outgoing mail → **Check API** per service, then Test; the sender's domain must be registered and verified at the provider first |
 | A raw Worker error (`1101`) | should not happen | every error converts into the guide page; if you ever see a raw one, the text inside is enough to report — `npx wrangler tail` gives live logs |
 | The page does not load at all | dashboard/service issue | check [cloudflarestatus.com](https://www.cloudflarestatus.com) |
 

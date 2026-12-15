@@ -4528,14 +4528,14 @@ button.att-card { cursor: pointer; color: var(--fg); }
   padding: 10px 12px 12px; border-radius: 14px;
   border: 1px solid var(--stroke); background: var(--field);
 }
-.st-ident__grid { gap: 8px; align-items: center; }
+.st-ident__grid { gap: 10px 12px; align-items: flex-end; }
 .st-ident__grid .input { min-width: 0; }
 .st-ident__prov { max-width: 130px; }
 .st-ident__email { flex: 1 1 190px; }
 .st-ident__key { flex: 1 1 170px; }
 .st-ident__name { flex: 1 1 130px; }
 .st-ident__del { flex: none; }
-.st-ident__acts { gap: 8px; }
+.st-ident__acts { gap: 8px; align-items: center; padding-bottom: 2px; }
 .st-ident__status { font-size: 12px; font-weight: 650; }
 .st-ident__status.is-ok .st-ident__verdict.ok,
 .st-ident__verdict.ok { color: var(--ok, #3f9d63); }
@@ -4556,6 +4556,133 @@ button.att-card { cursor: pointer; color: var(--fg); }
   display: flex; flex-direction: column; gap: 8px;
 }
 .st-sendtest .field { margin: 0; }
+
+/* v3.3.3 — the guided sending room: numbered steps, labeled fields, the
+   live domain echo, the dashed add-card and the deliverability card */
+.st-guide {
+  margin: 4px 0 12px; padding: 10px 12px 11px; border-radius: 14px;
+  border: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--acc) 6%, transparent);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.st-guide__head {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 12.5px; font-weight: 750; letter-spacing: .01em;
+}
+.st-guide__head svg { width: 14px; height: 14px; flex: none; color: var(--acc); }
+.st-guide__step { display: flex; gap: 9px; align-items: flex-start; }
+.st-guide__num {
+  flex: none; width: 19px; height: 19px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--acc); color: var(--acc-contrast, #fff);
+  font-size: 10.5px; font-weight: 800; margin-top: 1px;
+}
+.st-guide__txt { font-size: 12px; line-height: 1.75; color: var(--fg); }
+.st-guide__links { gap: 6px; margin-top: 5px; }
+.st-guide__link {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--stroke); background: var(--field);
+  font-size: 11px; font-weight: 650; color: var(--fg);
+  text-decoration: none; direction: ltr;
+}
+.st-guide__link:hover { border-color: var(--acc); color: var(--acc); }
+.st-guide__link svg { width: 11px; height: 11px; flex: none; }
+
+.st-ident__head { display: flex; align-items: center; gap: 8px; }
+.st-ident__head .grow-1 { flex: 1 1 auto; min-width: 8px; }
+.prov-dot {
+  flex: none; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--fg); opacity: .55;
+}
+.prov-dot--brevo { background: #0b7a5b; opacity: 1; }
+.prov-dot--resend { background: var(--fg); opacity: .9; box-shadow: 0 0 0 1.5px var(--stroke); }
+.st-ident__field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.st-ident__field--email { flex: 1 1 230px; }
+.st-ident__field--name { flex: 1 1 140px; max-width: 230px; }
+.st-ident__field--key { flex: 1 1 200px; }
+.st-ident__field > label {
+  font-size: 10.5px; font-weight: 700; opacity: .62;
+  letter-spacing: .015em; padding: 0 2px;
+}
+.st-ident__field .input { width: 100%; }
+.st-ident__hint {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 10.5px; font-weight: 600; line-height: 1.5;
+  color: var(--fg); opacity: .72; padding: 0 2px;
+}
+.st-ident__hint svg { width: 11px; height: 11px; flex: none; }
+.st-ident__hint.is-ok { color: var(--ok, #3f9d63); opacity: 1; }
+.st-ident__hint.is-bad { color: var(--danger); opacity: 1; }
+
+.st-ident-add {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; padding: 12px; margin-top: 10px;
+  border: 1.5px dashed var(--stroke); border-radius: 14px;
+  background: transparent; color: var(--fg); opacity: .8;
+  font: inherit; font-size: 12.5px; font-weight: 700;
+  cursor: pointer; transition: border-color .18s, opacity .18s;
+}
+.st-ident-add:hover { border-color: var(--acc); opacity: 1; }
+.st-ident-add svg { width: 15px; height: 15px; color: var(--acc); }
+.st-savehint { flex: 1 1 auto; min-width: 140px; }
+
+.st-deliv {
+  margin-top: 16px; padding: 12px 14px 13px; border-radius: 14px;
+  border: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.st-deliv__title {
+  display: flex; align-items: center; gap: 7px; margin: 0;
+  font-size: 13px; font-weight: 800;
+}
+.st-deliv__title svg { width: 14px; height: 14px; flex: none; color: var(--acc); }
+.st-deliv__prov {
+  padding: 9px 11px; border-radius: 11px;
+  border: 1px dashed var(--stroke); background: var(--field);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.st-deliv__provhead { display: flex; align-items: center; gap: 7px; font-size: 12.5px; }
+.st-deliv__prov p { margin: 0; line-height: 1.8; }
+.st-deliv__dmarc { display: flex; flex-direction: column; gap: 6px; }
+.st-deliv__dmarchead { font-size: 12px; font-weight: 750; }
+.st-deliv__rec {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  font-size: 11px;
+}
+.st-deliv__rec code { direction: ltr; unicode-bidi: embed; }
+.st-deliv__copy { flex: none; }
+.st-deliv__tips { display: flex; flex-direction: column; gap: 6px; }
+.st-deliv__tipshead { font-size: 12px; font-weight: 750; }
+.st-deliv__list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.st-deliv__list li {
+  display: flex; gap: 7px; align-items: flex-start;
+  font-size: 11.5px; line-height: 1.75;
+}
+.st-deliv__list li svg { width: 12px; height: 12px; flex: none; margin-top: 4px; color: var(--ok, #3f9d63); }
+.st-deliv__auto { display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+.st-deliv__auto svg { width: 12px; height: 12px; flex: none; margin-top: 4px; }
+
+/* the composer's «sending via» line — the named service a letter rides */
+.compose__viarow {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 2px 0 4px; font-size: 12px;
+}
+.compose__viarow.hidden { display: none; }
+.compose__viachip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--stroke); background: var(--field);
+  font-size: 11.5px; font-weight: 650;
+}
+.compose__viachip svg { width: 11px; height: 11px; flex: none; color: var(--acc); }
+.compose__via-sel { max-width: 340px; }
 /* the one-press cleanup earns its own busy spinner */
 .st-clean.is-busy { pointer-events: none; opacity: .7; }
 .st-clean.is-busy .icn { animation: spinOnce .9s linear infinite; }

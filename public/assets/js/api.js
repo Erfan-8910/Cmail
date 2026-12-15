@@ -11,6 +11,7 @@ export const state = {
   lockMode: 'totp', // what the top padlock asks for: 'totp' | 'password'
   sessionLocked: false, // v3.1.1: the server's lock fact for THIS session
   sendDomains: null, // v3.3.2: the domains a sending service actually knows — null = not asked yet
+  sendSenders: [], // v3.3.3: those services' public faces (id, provider, sender email) — the composer's «via» picker
 };
 
 const BASE = ''; // same-origin

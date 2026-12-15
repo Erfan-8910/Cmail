@@ -63,6 +63,22 @@ export const identUsable = (i: SendingIdentity): boolean => !!i.api_key && /^[^\
 // with an honest error instead of an eternal "sending…".
 const PROVIDER_TIMEOUT_MS = 20_000;
 
+// v3.3.3 — the letter rides with its own honest paperwork. A well-formed
+// Message-ID rooted at the SENDER's domain and an X-Mailer mark go out as
+// custom headers — both providers pass them through (Brevo: the `headers`
+// object; Resend: the `headers` object). A complete, standard header set is
+// one fewer reason for a spam filter to squint at the letter; the other
+// reasons (SPF/DKIM/DMARC at the DNS, warmed reputation) are explained in
+// the settings pane's deliverability card.
+function smtpHeaders(fromEmail: string): Record<string, string> {
+  const host = domainOf(fromEmail) || 'localhost';
+  const token = `${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`;
+  return {
+    'Message-ID': `<${token}@${host}>`,
+    'X-Mailer': 'Cmail — self-hosted on Cloudflare Workers',
+  };
+}
+
 // plain text still deserves a real letter shape — a styled block that wraps
 // and breathes, not a bare <pre> strip (v3.1.5)
 function textToHtml(text: string): string {
@@ -132,6 +148,7 @@ export async function sendViaProvider(
           textContent: opts.text,
           htmlContent: opts.html || textToHtml(opts.text),
           replyTo: opts.replyTo ? { email: opts.replyTo } : undefined,
+          headers: smtpHeaders(fromEmail),
           attachment: atts.length ? atts.map((a) => ({ name: a.filename, content: a.content_b64 })) : undefined,
         }),
         signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
@@ -157,6 +174,7 @@ export async function sendViaProvider(
           text: opts.text,
           html: opts.html || textToHtml(opts.text),
           reply_to: opts.replyTo,
+          headers: smtpHeaders(fromEmail),
           attachments: atts.length ? atts.map((a) => ({ filename: a.filename, content: a.content_b64 })) : undefined,
         }),
         signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),

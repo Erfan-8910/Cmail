@@ -894,6 +894,13 @@ async function storageCard() {
 // row carries its own "check API" probe: the provider is asked, in front
 // of the user's eyes, whether the key opens the account and whether the
 // sender email / domain is really registered there. Nothing is hidden.
+// v3.3.3 — the pane becomes a guided room: the three steps a beginner
+// needs (register the sender at the provider FIRST, write the full
+// address WITH the @, then key + check) sit above the form with direct
+// links; every field wears a real label; the sender's domain echoes under
+// the input while typing; and a deliverability card answers the "letters
+// land in Spam" report with the honest DNS work (SPF/DKIM/DMARC) — no
+// magic switch, because none exists.
 async function sendingPane() {
   let s;
   try { s = (await api.get('/api/admin/settings')).settings; } catch (e) { toast(errText(e), 'err'); return h('div'); }
@@ -920,14 +927,55 @@ async function sendingPane() {
 
   const listWrap = h('div', { class: 'st-idents' });
 
+  // the three steps, with the provider's own doors beside them — the two
+  // facts the first report stumbled on, now said before any form appears:
+  // the sender lives at the provider first, and the address needs its @
+  const guideLink = (href, label) => h('a', { class: 'st-guide__link', href, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), label);
+  const guideStep = (n, text, links) => h('div', { class: 'st-guide__step' },
+    h('span', { class: 'st-guide__num' }, String(n)),
+    h('div', { class: 'st-guide__txt' },
+      text,
+      links && links.length ? h('div', { class: 'row row--wrap st-guide__links' }, links) : null));
+  const guide = h('div', { class: 'st-guide' },
+    h('div', { class: 'st-guide__head' }, icon('info'), t('sendGuideTitle')),
+    guideStep(1, t('sendGuide1'), [
+      guideLink('https://help.brevo.com/hc/en-us/articles/12163873383186', 'Brevo — Senders & Domains'),
+      guideLink('https://app.resend.com/domains', 'Resend — Domains'),
+    ]),
+    guideStep(2, t('sendGuide2')),
+    guideStep(3, t('sendGuide3'), [
+      guideLink('https://app.brevo.com/settings/keys/api', 'Brevo — API keys'),
+      guideLink('https://app.resend.com/api-keys', 'Resend — API keys'),
+    ]));
+
   const drawRow = (row) => {
-    const provSel = h('select', { class: 'input st-ident__prov', 'aria-label': t('provider') },
+    const provSel = h('select', { class: 'input st-ident__prov', 'aria-label': t('sendFieldProvider') },
       h('option', { value: 'brevo', selected: row.provider === 'brevo' || undefined }, 'Brevo'),
       h('option', { value: 'resend', selected: row.provider === 'resend' || undefined }, 'Resend'));
     provSel.addEventListener('change', () => { row.provider = provSel.value; });
 
-    const emailIn = h('input', { class: 'input ltr st-ident__email', placeholder: 'sender@your-domain.com', value: row.from_email, 'aria-label': t('fromEmail') });
-    emailIn.addEventListener('input', () => { row.from_email = emailIn.value.trim().toLowerCase(); });
+    // the field that started the first bug report: as the user types, the
+    // helper under it either shows the domain the provider will check, or
+    // says plainly that a bare domain is not an address
+    const emailHint = h('div', { class: 'st-ident__hint', 'aria-live': 'polite' });
+    const emailIn = h('input', { class: 'input ltr st-ident__email', placeholder: 'mail@your-domain.com',
+      value: row.from_email, 'aria-label': t('sendFieldEmail'), autocomplete: 'off', spellcheck: false });
+    const syncEmailHint = () => {
+      clear(emailHint);
+      emailHint.classList.remove('is-bad', 'is-ok');
+      const v = emailIn.value.trim();
+      if (!v) { emailHint.append(h('span', { class: 'faint' }, t('sendGuide2Hint'))); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+        emailHint.classList.add('is-bad');
+        emailHint.append(icon('info'), t('sendEmailBad'));
+        return;
+      }
+      const d = v.split('@')[1].trim().toLowerCase();
+      emailHint.classList.add('is-ok');
+      emailHint.append(icon('check'), t('sendEmailOk').replace('{d}', d));
+    };
+    emailIn.addEventListener('input', () => { row.from_email = emailIn.value.trim().toLowerCase(); syncEmailHint(); });
+    syncEmailHint();
 
     // a saved key stays a sealed secret: the field shows its saved face and
     // only accepts a REPLACEMENT, never echoes the stored value back
@@ -935,7 +983,7 @@ async function sendingPane() {
       placeholder: row.key_set ? t('identKeySaved') : 'API key' });
     keyIn.addEventListener('input', () => { row.api_key = keyIn.value.trim(); });
 
-    const nameIn = h('input', { class: 'input st-ident__name', placeholder: t('fromName'), value: row.from_name, 'aria-label': t('fromName') });
+    const nameIn = h('input', { class: 'input st-ident__name', placeholder: t('fromName'), value: row.from_name, 'aria-label': t('sendFieldName') });
     nameIn.addEventListener('input', () => { row.from_name = nameIn.value.trim(); });
 
     const keyChip = h('span', { class: `chip ${row.key_set ? 'is-on' : ''}` }, row.key_set ? t('identKeySet') : t('identKeyMissing'));
@@ -996,11 +1044,20 @@ async function sendingPane() {
       } }, icon('trash'));
 
     const card = h('div', { class: 'st-ident' },
+      h('div', { class: 'st-ident__head' },
+        h('span', { class: `prov-dot prov-dot--${row.provider}`, 'aria-hidden': 'true' }),
+        provSel,
+        h('span', { class: 'grow-1' }),
+        delBtn),
       h('div', { class: 'row row--wrap st-ident__grid' },
-        provSel, emailIn, delBtn),
+        h('div', { class: 'st-ident__field st-ident__field--email' },
+          h('label', {}, t('sendFieldEmail')), emailIn, emailHint),
+        h('div', { class: 'st-ident__field st-ident__field--name' },
+          h('label', {}, t('sendFieldName')), nameIn)),
       h('div', { class: 'row row--wrap st-ident__grid' },
-        keyIn, nameIn, keyChip),
-      h('div', { class: 'row row--wrap st-ident__acts' }, checkBtn),
+        h('div', { class: 'st-ident__field st-ident__field--key' },
+          h('label', {}, t('sendFieldKey')), keyIn),
+        h('div', { class: 'st-ident__acts' }, keyChip, checkBtn)),
       status);
     return card;
   };
@@ -1014,7 +1071,9 @@ async function sendingPane() {
   };
   redrawAll();
 
-  const addBtn = h('button', { class: 'btn', onclick: () => {
+  // the add gesture is a whole dashed card — impossible to miss, and it
+  // reads as "another service joins here", not as a stray small button
+  const addCard = h('button', { class: 'st-ident-add', onclick: () => {
     rows.push({ id: `new_${Math.random().toString(36).slice(2, 8)}`, provider: 'brevo', api_key: '', from_email: '', from_name: 'Cmail', key_set: false, fresh: true });
     redrawAll();
   } }, icon('plus'), t('sendIdentAdd'));
@@ -1036,10 +1095,41 @@ async function sendingPane() {
       // compose option and the picker obey the new truth right away
       state.setup = await api.get('/api/setup/status').catch(() => state.setup);
       state.sendDomains = null;
+      state.sendSenders = [];
       toast(t('settingsSaved'), 'ok');
       if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'));
     } catch (e) { toast(errText(e), 'err'); saveBtn.disabled = false; }
   } }, t('saveSettings'));
+
+  // ---------- deliverability — the honest answer to «letters land in Spam» ----------
+  const dmarcValue = 'v=DMARC1; p=none;';
+  const dmarcCopy = h('button', { class: 'icon-btn st-deliv__copy', title: t('delivCopy'), 'aria-label': t('delivCopy'),
+    onclick: async () => { await copyText(dmarcValue); toast(t('delivCopied'), 'ok', 1200); } }, icon('copy'));
+  const delivProv = (provider) => {
+    const brevo = provider === 'brevo';
+    return h('div', { class: 'st-deliv__prov' },
+      h('div', { class: 'st-deliv__provhead' },
+        h('span', { class: `prov-dot prov-dot--${provider}`, 'aria-hidden': 'true' }),
+        h('b', {}, brevo ? t('delivBrevoHead') : t('delivResendHead'))),
+      h('p', { class: 'small muted' }, brevo ? t('delivBrevoBody') : t('delivResendBody')),
+      h('div', { class: 'row row--wrap' }, guideLink(brevo
+        ? 'https://help.brevo.com/hc/en-us/articles/12163873383186'
+        : 'https://resend.com/docs/dashboard/domains/introduction', brevo ? t('delivBrevoLink') : t('delivResendLink'))));
+  };
+  const usedProviders = [...new Set(rows.map((r) => r.provider))];
+  const deliv = h('div', { class: 'st-deliv' },
+    h('h4', { class: 'st-deliv__title' }, icon('zap'), t('delivTitle')),
+    h('p', { class: 'small muted' }, t('delivIntro')),
+    ...usedProviders.map((p) => delivProv(p)),
+    h('div', { class: 'st-deliv__dmarc' },
+      h('div', { class: 'st-deliv__dmarchead' }, t('delivDmarcHead')),
+      h('div', { class: 'st-deliv__rec mono ltr' },
+        h('code', {}, '_dmarc.your-domain.com'), h('span', { class: 'faint' }, 'TXT'), h('code', {}, dmarcValue), dmarcCopy),
+      h('p', { class: 'small faint' }, t('delivDmarcHint'))),
+    h('div', { class: 'st-deliv__tips' },
+      h('div', { class: 'st-deliv__tipshead' }, t('delivTipsHead')),
+      h('ul', { class: 'st-deliv__list' }, [1, 2, 3, 4, 5].map((n) => h('li', {}, icon('check'), t(`delivTip${n}`))))),
+    h('p', { class: 'small faint st-deliv__auto' }, icon('shield'), t('delivAutoNote')));
 
   // the real-letter test: a genuine send through the chosen service
   const testIdent = h('select', { class: 'input', 'aria-label': t('sendTestAs') },
@@ -1063,11 +1153,15 @@ async function sendingPane() {
       lang === 'fa'
         ? 'هر سرویس ارسال = یک فرستنده + یک کلید API. فقط صندوق‌هایی روی دامنه‌ی همین فرستنده‌ها می‌توانند ایمیل بفرستند — همان چیزی که سرویس‌های ارسال خودشان هم لازم دارند. با «بررسی API» با چشم خودت ببین کلید معتبر است و فرستنده واقعاً در سرویس ثبت شده؛ پیش از ذخیره هم می‌توانی بررسی کنی.'
         : 'Each sending service = one sender email + one API key. Only mailboxes on the sender\u2019s domain may send — the same rule the providers enforce themselves. Use «Check API» to see, with your own eyes, that the key works and the sender is really registered there; you can check before saving too.'),
+    guide,
     listWrap,
-    h('div', { class: 'row mt-2 row--wrap' }, addBtn, saveBtn),
+    addCard,
+    h('div', { class: 'row mt-2 row--wrap' }, saveBtn,
+      h('span', { class: 'small faint st-savehint' }, t('sendSaveHint'))),
     h('div', { class: 'st-sendtest' },
       h('div', { class: 'field' }, h('label', {}, t('sendTestAs')), testIdent),
       h('div', { class: 'field' }, h('label', {}, t('testTo')), testTo),
       h('div', { class: 'row' }, testBtn)),
+    deliv,
   );
 }

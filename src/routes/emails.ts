@@ -122,7 +122,10 @@ app.get('/sendable-domains', requireUser, async (c) => {
   return c.json({
     ok: true,
     domains: [...new Set(idents.map((i) => domainOf(i.from_email)).filter(Boolean))],
-    senders: idents.map((i) => ({ from_email: i.from_email, from_name: i.from_name, provider: i.provider })),
+    // v3.3.3 — the senders carry their ids: the composer names the exact
+    // service a letter will ride and lets the user pick between the
+    // services that share one domain. No key ever leaves the vault.
+    senders: idents.map((i) => ({ id: i.id, from_email: i.from_email, from_name: i.from_name, provider: i.provider })),
   });
 });
 
@@ -609,6 +612,7 @@ app.post('/send', requireUser, async (c) => {
   const u = c.get('user') as SessionUser;
   const body = await c.req.json<{
     from_address_id?: string; to?: string; cc?: string; bcc?: string; subject?: string; text?: string; html?: string;
+    identity_id?: string;
     attachments?: { filename?: string; content_type?: string; content_b64?: string }[];
   }>().catch(() => null);
   // 0017 — sending IN a mailbox is a mailbox-level power: the chosen sender
@@ -679,11 +683,18 @@ app.post('/send', requireUser, async (c) => {
   // "invalid email" wall. Now the answer is said HERE, in one honest
   // sentence, with the domains that CAN send — before the provider is
   // ever called.
+  // v3.3.3 — the composer may also NAME the identity: several services can
+  // share one domain (two keys, two sender names), and the picker passes
+  // the chosen one. The id is honoured only when its domain still matches
+  // the mailbox — a stale id falls back to the domain match, never to a
+  // cross-domain send.
   const idents = (await getIdentities(c.env)).filter(identUsable);
   if (!idents.length) return c.json({ ok: false, error: 'sending_not_configured' }, 409);
-  const ident = idents.find((i) => domainOf(i.from_email) === domainOf(from.address));
-  if (!ident) {
-    return c.json({ ok: false, error: 'domain_not_sending', detail: idents.map((i) => domainOf(i.from_email)).join(', ') }, 400);
+  const mailboxDomain = domainOf(from.address);
+  const ident = (body?.identity_id ? idents.find((i) => i.id === body.identity_id) : undefined)
+    ?? idents.find((i) => domainOf(i.from_email) === mailboxDomain);
+  if (!ident || domainOf(ident.from_email) !== mailboxDomain) {
+    return c.json({ ok: false, error: 'domain_not_sending', detail: [...new Set(idents.map((i) => domainOf(i.from_email)))].join(', ') }, 400);
   }
 
   const res = await sendViaProvider(c.env, {
