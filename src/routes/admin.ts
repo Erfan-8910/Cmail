@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { Env, AppEnv, SessionUser } from '../util';
 import { uid, now, clean, getSettings, setSetting, hashPassword, passwordStrong, sealText, RE_LOCAL_PART, randomLocalPart, appVersion } from '../util';
 import { requireAdmin, tokenFrom, clientIp, rateLimit } from '../auth';
-import { testProvider } from '../emailout';
+import { testProvider, getIdentities, identUsable, checkIdentity, domainOf, type SendingIdentity } from '../emailout';
 import { runCleanupTracked } from '../emailin';
 import { TABLES, EXPECTED } from '../tables';
 import { SCHEMA } from '../generated/schema';
@@ -86,6 +86,10 @@ app.get('/settings', requireAdmin, async (c) => {
     'sending_provider', 'sending_api_key', 'sending_from_email', 'sending_from_name', 'retention_days',
     'totp_grace_min', 'lock_mode', 'print_logo',
   ]);
+  // v3.3.2 — the sending identities leave the vault with their keys sealed:
+  // the panel gets provider, sender email, name and whether a key exists,
+  // never the key itself.
+  const idents = await getIdentities(c.env).catch(() => [] as SendingIdentity[]);
   return c.json({
     ok: true,
     settings: {
@@ -98,6 +102,9 @@ app.get('/settings', requireAdmin, async (c) => {
       sending_api_key_set: !!s.sending_api_key,
       sending_from_email: s.sending_from_email || '',
       sending_from_name: s.sending_from_name || 'Cmail',
+      sending_identities: idents.map((i) => ({
+        id: i.id, provider: i.provider, from_email: i.from_email, from_name: i.from_name, key_set: !!i.api_key,
+      })),
       retention_days: parseInt(s.retention_days ?? '0', 10) || 0,
       totp_grace_min: parseInt(s.totp_grace_min ?? '0', 10) || 0,
       lock_mode: s.lock_mode === 'password' ? 'password' : 'totp',
@@ -142,6 +149,69 @@ app.put('/settings', requireAdmin, async (c) => {
   if (body.sending_from_email !== undefined) await setSetting(c.env, 'sending_from_email', clean(String(body.sending_from_email), 120));
   if (body.sending_from_name !== undefined) await setSetting(c.env, 'sending_from_name', clean(String(body.sending_from_name), 60) || 'Cmail');
 
+  // v3.3.2 — the sending identities: many providers, many sender emails,
+  // one domain each. The keys ride sealed inside the rows themselves (each
+  // api_key is an AES-GCM 'v1.…' string, exactly like the old single key).
+  // Rows without a fresh key keep their stored one; a row nobody gave a key
+  // to stays in the list (so the panel can say "this one has no key") but
+  // never carries mail.
+  if (body.sending_identities !== undefined) {
+    const list = Array.isArray(body.sending_identities) ? body.sending_identities.slice(0, 10) : [];
+    const prev = await getIdentities(c.env);
+    const out: SendingIdentity[] = [];
+    for (const it of list) {
+      const x = (it ?? {}) as Record<string, unknown>;
+      const provider = x.provider === 'resend' ? 'resend' : x.provider === 'brevo' ? 'brevo' : '';
+      const fromEmail = clean(String(x.from_email ?? ''), 120).toLowerCase();
+      if (!provider || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) continue; // an empty or malformed row is dropped
+      const fromName = clean(String(x.from_name ?? ''), 60) || 'Cmail';
+      let apiKey = '';
+      if (typeof x.api_key === 'string' && x.api_key.trim()) {
+        const k = clean(x.api_key.trim(), 400);
+        apiKey = k.startsWith('v1.') ? k : await sealText(c.env, k);
+      } else {
+        // keep the stored key: match by id first, then by the same sender email
+        const found = prev.find((p) => p.id === String(x.id ?? '')) ?? prev.find((p) => p.from_email === fromEmail);
+        apiKey = found?.api_key ?? '';
+      }
+      const id = clean(String(x.id ?? ''), 40) || `ident_${out.length + 1}`;
+      out.push({ id, provider, api_key: apiKey, from_email: fromEmail, from_name: fromName });
+    }
+    await setSetting(c.env, 'sending_identities', JSON.stringify(out));
+    // the legacy four settings mirror the first identity — the setup wizard,
+    // the status page and the health panel keep answering the same truth.
+    const first = out.find(identUsable) ?? out[0];
+    if (first) {
+      await setSetting(c.env, 'sending_provider', first.provider);
+      await setSetting(c.env, 'sending_from_email', first.from_email);
+      await setSetting(c.env, 'sending_from_name', first.from_name);
+      if (first.api_key) await setSetting(c.env, 'sending_api_key', first.api_key);
+    } else {
+      await setSetting(c.env, 'sending_provider', 'none');
+    }
+  } else if (body.sending_provider !== undefined || body.sending_api_key !== undefined || body.sending_from_email !== undefined) {
+    // a legacy write with no identity list (the setup wizard, old clients):
+    // fold the four settings into the identity store so the composer's
+    // domain gate and the settings panel see the same sender.
+    const cfg = await getSettings(c.env, ['sending_provider', 'sending_api_key', 'sending_from_email', 'sending_from_name']);
+    const provider = cfg.sending_provider ?? 'none';
+    if ((provider === 'brevo' || provider === 'resend') && cfg.sending_api_key && cfg.sending_from_email) {
+      const cur = await getIdentities(c.env);
+      const fromEmail = cfg.sending_from_email.trim().toLowerCase();
+      // a NEW row gets its OWN id — reusing an existing row's id would let
+      // the wizard write swallow that identity instead of joining it; only
+      // the legacy-derived row (or an empty list) may inherit its id
+      const row: SendingIdentity = {
+        id: cur.find((x2) => x2.from_email === fromEmail)?.id
+          ?? (cur.length === 0 ? 'ident_1' : cur[0]?.id === 'ident_legacy' ? 'ident_legacy' : `ident_w${Date.now().toString(36).slice(-6)}`),
+        provider, api_key: cfg.sending_api_key, from_email: fromEmail,
+        from_name: cfg.sending_from_name || 'Cmail',
+      };
+      const rest = cur.filter((x2) => x2.id !== row.id && x2.from_email !== row.from_email);
+      await setSetting(c.env, 'sending_identities', JSON.stringify([row, ...rest]));
+    }
+  }
+
   // v3.2.0 — the letterhead mark for the print studio: a data-URL image
   // (PNG/JPG) that replaces the Cmail mark on the stamp and the paper.
   // Budget: ~400 KB of base64 — enough for a crisp mark, far under any row
@@ -162,12 +232,36 @@ app.post('/test-send', requireAdmin, async (c) => {
   // v3.1.2 — a live outbound trigger deserves the same brake as /send:
   // 10 probes / 10 min / IP keeps it a diagnostic, not a mail cannon.
   if (!(await rateLimit(c.env, clientIp(c), 'test-send', 10))) return c.json({ ok: false, error: 'rate_limited' }, 429);
-  const body = await c.req.json<{ to?: string }>().catch(() => null);
+  const body = await c.req.json<{ to?: string; identity_id?: string }>().catch(() => null);
   const to = clean(body?.to, 120);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return c.json({ ok: false, error: 'invalid_email' }, 400);
-  const res = await testProvider(c.env, to);
+  // v3.3.2 — the letter rides the chosen identity (the panel's picker);
+  // the first usable one answers when no choice was made.
+  const idents = (await getIdentities(c.env)).filter(identUsable);
+  const ident = idents.find((i) => i.id === body?.identity_id) ?? idents[0] ?? null;
+  const res = await testProvider(c.env, to, ident);
   if (!res.ok) return c.json({ ok: false, error: res.error }, 502);
   return c.json({ ok: true });
+});
+
+// v3.3.2 — the API check: the provider is asked, plainly, whether the key
+// opens the account and whether the sender email / its domain is registered
+// there. No letter is sent. A freshly typed key may be checked BEFORE it is
+// saved — the user sees the truth before committing anything.
+app.post('/send-check', requireAdmin, async (c) => {
+  if (!(await rateLimit(c.env, clientIp(c), 'test-send', 10))) return c.json({ ok: false, error: 'rate_limited' }, 429);
+  const body = await c.req.json<{ identity_id?: string; provider?: string; from_email?: string; api_key?: string }>().catch(() => null);
+  const idents = await getIdentities(c.env);
+  let ident = idents.find((i) => i.id === body?.identity_id) ?? null;
+  if (!ident) {
+    const provider = body?.provider === 'resend' ? 'resend' : 'brevo';
+    const fromEmail = clean(String(body?.from_email ?? ''), 120).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) return c.json({ ok: false, error: 'invalid_email' }, 400);
+    const known = idents.find((i) => i.from_email === fromEmail);
+    ident = known ?? { id: 'ident_check', provider, api_key: '', from_email: fromEmail, from_name: 'Cmail' };
+  }
+  const check = await checkIdentity(c.env, ident, body?.api_key && String(body.api_key).trim() ? String(body.api_key).trim() : undefined);
+  return c.json({ ok: true, check });
 });
 
 // maintenance: purge everything older than retention now
@@ -383,9 +477,10 @@ app.get('/health', requireAdmin, async (c) => {
   // ---- 5) sending provider (informational) ----
   let sending = { provider: 'none', ready: false };
   try {
-    const s = await getSettings(env, ['sending_provider', 'sending_api_key', 'sending_from_email']);
-    const provider = s.sending_provider || 'none';
-    sending = { provider, ready: provider !== 'none' && !!s.sending_api_key && !!s.sending_from_email };
+    // v3.3.2 — the identities answer, the legacy four are only their echo
+    const idents = await getIdentities(env);
+    const usable = idents.filter(identUsable);
+    sending = { provider: usable[0]?.provider ?? 'none', ready: usable.length > 0 };
   } catch { /* settings table missing */ }
 
   const status = issues.some((i) => i.severity === 'err') ? 'err' : issues.length ? 'warn' : 'ok';

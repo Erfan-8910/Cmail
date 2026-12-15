@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { Env, AppEnv, SessionUser } from '../util';
 import { uid, now, clean, getSetting, setSetting } from '../util';
 import { requireUser, shareCan, blockSuspendedShare, clientIp, rateLimit } from '../auth';
-import { sendViaProvider } from '../emailout';
+import { sendViaProvider, getIdentities, identUsable, domainOf } from '../emailout';
 
 const app = new Hono<AppEnv>();
 
@@ -110,6 +110,21 @@ function scopeSql(scope: string[] | null, col = 'address_id'): string {
 }
 
 const LIST_FIELDS = 'e.id, e.address_id, e.from_name, e.from_addr, e.to_addr, e.subject, e.preview, e.size, e.is_read, e.starred, e.has_note, e.received_at, e.folder_id, e.direction, e.provider, (EXISTS(SELECT 1 FROM attachments x WHERE x.email_id = e.id)) AS has_att, a.address, a.label AS address_label, a.kind AS address_kind';
+
+// v3.3.2 — which domains may actually send. The composer asks here before
+// painting the From selector: mailboxes on these domains stay selectable,
+// everything else is marked unregistered in plain sight — the user SEES
+// which sender can carry a letter before writing a single word. The list is
+// public to every signed-in user (it carries no key, just domain names).
+// registered above the /:id route so the param route can never swallow it.
+app.get('/sendable-domains', requireUser, async (c) => {
+  const idents = (await getIdentities(c.env)).filter(identUsable);
+  return c.json({
+    ok: true,
+    domains: [...new Set(idents.map((i) => domainOf(i.from_email)).filter(Boolean))],
+    senders: idents.map((i) => ({ from_email: i.from_email, from_name: i.from_name, provider: i.provider })),
+  });
+});
 
 // list (per user, filters)
 app.get('/', requireUser, async (c) => {
@@ -658,13 +673,23 @@ app.post('/send', requireUser, async (c) => {
     .bind(fromId, u.id).first<{ address: string }>();
   if (!from) return c.json({ ok: false, error: 'invalid_sender' }, 400);
 
-  const provider = (await getSetting(c.env, 'sending_provider')) ?? 'none';
-  if (provider === 'none') return c.json({ ok: false, error: 'sending_not_configured' }, 409);
+  // v3.3.2 — the sender domain must live in a stored sending identity.
+  // This is the provider's own rule: a sender email whose domain the
+  // provider never registered is exactly what produced the silent 422
+  // "invalid email" wall. Now the answer is said HERE, in one honest
+  // sentence, with the domains that CAN send — before the provider is
+  // ever called.
+  const idents = (await getIdentities(c.env)).filter(identUsable);
+  if (!idents.length) return c.json({ ok: false, error: 'sending_not_configured' }, 409);
+  const ident = idents.find((i) => domainOf(i.from_email) === domainOf(from.address));
+  if (!ident) {
+    return c.json({ ok: false, error: 'domain_not_sending', detail: idents.map((i) => domainOf(i.from_email)).join(', ') }, 400);
+  }
 
   const res = await sendViaProvider(c.env, {
     to, subject, text, html, replyTo: from.address, cc, bcc,
     attachments: attachments.map(({ filename, content_type, content_b64 }) => ({ filename, content_type, content_b64 })),
-  });
+  }, ident);
   if (!res.ok) return c.json({ ok: false, error: 'send_failed', detail: res.error }, 502);
 
   // the message becomes a real row of this account (direction='out') — it
@@ -679,7 +704,7 @@ app.post('/send', requireUser, async (c) => {
     { k: 'subject', v: subject },
     { k: 'date', v: new Date().toUTCString() },
     ...(res.id ? [{ k: 'message-id', v: res.id }] : []),
-    { k: 'received', v: `by ${provider} for ${from.address}; composed in Cmail` },
+    { k: 'received', v: `by ${ident.provider} (${ident.from_email}) for ${from.address}; composed in Cmail` },
   ];
   try {
     await c.env.DB.prepare(
@@ -691,7 +716,7 @@ app.post('/send', requireUser, async (c) => {
       text.slice(0, 400_000), html.slice(0, 900_000),
       text.length + html.length + attachments.reduce((n, a) => n + a.size, 0), now(),
       JSON.stringify(sentHeaders).slice(0, 24_000),
-      provider,
+      ident.provider,
     ).run();
     // the sent copy carries its own attachments — inline for the small,
     // chunked for the big (0014); the reader lists them and the download

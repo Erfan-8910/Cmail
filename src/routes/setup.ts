@@ -5,6 +5,7 @@ import { createSession, setSessionCookie, clientIp, rateLimit, requireUser } fro
 import { usernameValid, passwordStrong, hashPassword, uid, now, getSettings, setSetting, RE_DOMAIN, appVersion, dbErrorCode } from '../util';
 import { SCHEMA } from '../generated/schema';
 import { TABLES, EXPECTED } from '../tables';
+import { getIdentities, identUsable } from '../emailout';
 
 const app = new Hono<AppEnv>();
 
@@ -87,9 +88,11 @@ app.get('/status', async (c) => {
   }
 
   const sendingProvider = settings.sending_provider || 'none';
-  const sending = (sendingProvider === 'brevo' || sendingProvider === 'resend')
-    && !!settings.sending_api_key
-    && !!settings.sending_from_email;
+  // v3.3.2 — sending readiness is the identities' truth: at least one
+  // service with a key and a sender email. The legacy four settings are
+  // only the echo of the first one.
+  const idents = await getIdentities(env).catch(() => []);
+  const sending = idents.filter(identUsable).length > 0;
 
   // outbound mail is a bonus, not a gate: receiving works without it, so it
   // must never block someone from reaching their inbox
@@ -112,8 +115,8 @@ app.get('/status', async (c) => {
     admin_created,
     login_username: (settings.login_username ?? '1') !== '0',
     domains_configured: domain,
-    sending_provider: sendingProvider,
-    sending_from: settings.sending_from_email || '',
+    sending_provider: idents.filter(identUsable)[0]?.provider ?? sendingProvider,
+    sending_from: idents.filter(identUsable)[0]?.from_email || settings.sending_from_email || '',
     sending_ready: sending,
     app_name: settings.app_name || 'Cmail',
     version: appVersion(c.env),

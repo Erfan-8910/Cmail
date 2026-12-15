@@ -1,8 +1,62 @@
 // Cmail — outgoing email via HTTP providers (Brevo / Resend)
 import type { Env } from './util';
-import { getSettings, openText } from './util';
+import { getSetting, getSettings, openText } from './util';
 
 export type SendResult = { ok: true; id?: string } | { ok: false; error: string };
+
+// v3.3.2 — a sending identity: one provider account + one API key + one
+// sender email. The composer may only use mailboxes whose DOMAIN matches a
+// stored identity — that is the provider's own rule (an unregistered sender
+// domain is exactly what made the provider answer 422 while the user stared
+// at a "the email form is wrong" toast). Many identities, many domains.
+export type SendingIdentity = {
+  id: string;
+  provider: 'brevo' | 'resend';
+  api_key: string; // sealed 'v1.…' at rest — opened only at call time
+  from_email: string;
+  from_name: string;
+};
+
+export function domainOf(addr: string): string {
+  return String(addr).split('@')[1]?.trim().toLowerCase() ?? '';
+}
+
+// identities are the source of truth; the four legacy single-sender settings
+// keep working — an instance set up before 3.3.2 answers as one identity
+// until the settings page saves the list for the first time.
+export async function getIdentities(env: Env): Promise<SendingIdentity[]> {
+  const raw = await getSetting(env, 'sending_identities');
+  if (raw) {
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        return (arr as Record<string, unknown>[])
+          .map((x, i) => ({
+            id: typeof x.id === 'string' && x.id ? x.id.slice(0, 40) : `ident_${i + 1}`,
+            provider: x.provider === 'resend' ? 'resend' : 'brevo',
+            api_key: typeof x.api_key === 'string' ? x.api_key.slice(0, 400) : '',
+            from_email: typeof x.from_email === 'string' ? x.from_email.trim().toLowerCase().slice(0, 120) : '',
+            from_name: typeof x.from_name === 'string' ? x.from_name.slice(0, 60) : 'Cmail',
+          }));
+      }
+    } catch { /* a broken list falls back to the legacy four below */ }
+  }
+  const cfg = await getSettings(env, ['sending_provider', 'sending_api_key', 'sending_from_email', 'sending_from_name']);
+  const provider = cfg.sending_provider ?? 'none';
+  if ((provider === 'brevo' || provider === 'resend') && cfg.sending_api_key && cfg.sending_from_email) {
+    return [{
+      id: 'ident_legacy',
+      provider,
+      api_key: cfg.sending_api_key,
+      from_email: cfg.sending_from_email.trim().toLowerCase(),
+      from_name: cfg.sending_from_name || 'Cmail',
+    }];
+  }
+  return [];
+}
+
+// an identity can actually carry a letter only with a key and a sender email
+export const identUsable = (i: SendingIdentity): boolean => !!i.api_key && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.from_email);
 
 // v3.1.5 — the provider call gets a hard ceiling: a hanging HTTP connection
 // used to pin the composer's spinner forever. 20s and the attempt is over,
@@ -28,13 +82,27 @@ async function sendingKey(env: Env, stored: string): Promise<string> {
 export async function sendViaProvider(
   env: Env,
   opts: { to: string; toName?: string; cc?: string[]; bcc?: string[]; subject: string; text: string; html?: string; replyTo?: string;
-          attachments?: { filename: string; content_type: string; content_b64: string }[] }
+          attachments?: { filename: string; content_type: string; content_b64: string }[] },
+  ident?: SendingIdentity | null,
 ): Promise<SendResult> {
-  const cfg = await getSettings(env, ['sending_provider', 'sending_api_key', 'sending_from_email', 'sending_from_name']);
-  const provider = cfg.sending_provider ?? 'none';
-  const apiKey = await sendingKey(env, cfg.sending_api_key ?? '');
-  const fromEmail = cfg.sending_from_email ?? '';
-  const fromName = cfg.sending_from_name ?? 'Cmail';
+  // v3.3.2 — the identity that matched the composer's mailbox domain carries
+  // the letter; without one the legacy single-sender settings still answer.
+  let provider: string;
+  let apiKey: string;
+  let fromEmail: string;
+  let fromName: string;
+  if (ident) {
+    provider = ident.provider;
+    apiKey = await sendingKey(env, ident.api_key);
+    fromEmail = ident.from_email;
+    fromName = ident.from_name || 'Cmail';
+  } else {
+    const cfg = await getSettings(env, ['sending_provider', 'sending_api_key', 'sending_from_email', 'sending_from_name']);
+    provider = cfg.sending_provider ?? 'none';
+    apiKey = await sendingKey(env, cfg.sending_api_key ?? '');
+    fromEmail = cfg.sending_from_email ?? '';
+    fromName = cfg.sending_from_name ?? 'Cmail';
+  }
 
   if (provider === 'none') return { ok: false, error: 'sending_not_configured' };
   if (!apiKey || !fromEmail) return { ok: false, error: 'sending_not_configured' };
@@ -107,13 +175,94 @@ export async function sendViaProvider(
   }
 }
 
-export async function testProvider(env: Env, to: string): Promise<SendResult> {
+export async function testProvider(env: Env, to: string, ident?: SendingIdentity | null): Promise<SendResult> {
   return sendViaProvider(env, {
     to,
     subject: '✉️ Cmail — test message',
     text: 'This is a test message from your Cmail instance. If you received it, outgoing mail works!',
     html: '<div style="font:15px/1.7 sans-serif">This is a <b>test message</b> from your Cmail instance.<br>If you received it, outgoing mail works! ✉️</div>',
-  });
+  }, ident);
+}
+
+// ---------- v3.3.2 — the API check: look the provider in the eye ----------
+// the user asked to SEE the truth with their own eyes: does the key open the
+// account, and is the sender email / its domain actually registered there?
+// Both providers answer over their own read endpoints — no letter is sent.
+export type CheckResult = {
+  ran: boolean;            // the provider was actually reached and answered
+  provider: string;
+  key_valid: boolean;      // the key opened the account (2xx)
+  registered: boolean;     // the sender email / its domain is known to the provider
+  items: { label: string; state: string }[]; // what the provider listed — shown as-is
+  detail?: string;         // why the check could not run, trimmed
+};
+
+const CHECK_TIMEOUT_MS = 15_000;
+
+function parseBrevoSenders(data: unknown): { email: string; verified: boolean }[] {
+  const list = (data as { senders?: unknown[] })?.senders;
+  if (!Array.isArray(list)) return [];
+  return list.map((s) => {
+    const x = s as { email?: string; verified?: boolean; activated?: boolean };
+    return { email: String(x.email ?? '').toLowerCase(), verified: x.verified === true || x.activated === true };
+  }).filter((s) => s.email);
+}
+
+function parseResendDomains(data: unknown): { name: string; verified: boolean }[] {
+  const list = (data as { data?: unknown[] })?.data;
+  if (!Array.isArray(list)) return [];
+  return list.map((d) => {
+    const x = d as { name?: string; status?: string };
+    return { name: String(x.name ?? '').toLowerCase(), verified: String(x.status ?? '') === 'verified' };
+  }).filter((d) => d.name);
+}
+
+export async function checkIdentity(env: Env, ident: SendingIdentity, typedKey?: string): Promise<CheckResult> {
+  const provider = ident.provider;
+  const key = typedKey ? typedKey.trim() : await sendingKey(env, ident.api_key);
+  const base: CheckResult = { ran: false, provider, key_valid: false, registered: false, items: [] };
+  if (!key) return { ...base, detail: 'no_key' };
+  try {
+    if (provider === 'brevo') {
+      const res = await fetch('https://api.brevo.com/v3/senders', {
+        headers: { 'api-key': key, accept: 'application/json' },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        if (res.status === 401 || res.status === 403) return { ...base, ran: true, detail: `brevo_${res.status}` };
+        return { ...base, detail: `brevo_${res.status}: ${body.slice(0, 200)}` };
+      }
+      const senders = parseBrevoSenders(await res.json());
+      const target = ident.from_email.toLowerCase();
+      return {
+        ran: true, provider, key_valid: true,
+        registered: senders.some((s) => s.email === target && s.verified),
+        items: senders.slice(0, 12).map((s) => ({ label: s.email, state: s.verified ? 'verified' : 'pending' })),
+      };
+    }
+    if (provider === 'resend') {
+      const res = await fetch('https://api.resend.com/domains', {
+        headers: { Authorization: `Bearer ${key}`, accept: 'application/json' },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        if (res.status === 401 || res.status === 403) return { ...base, ran: true, detail: `resend_${res.status}` };
+        return { ...base, detail: `resend_${res.status}: ${body.slice(0, 200)}` };
+      }
+      const domains = parseResendDomains(await res.json());
+      const target = domainOf(ident.from_email);
+      return {
+        ran: true, provider, key_valid: true,
+        registered: domains.some((d) => d.name === target && d.verified),
+        items: domains.slice(0, 12).map((d) => ({ label: d.name, state: d.verified ? 'verified' : 'pending' })),
+      };
+    }
+    return { ...base, detail: 'unknown_provider' };
+  } catch (e) {
+    return { ...base, detail: `network: ${(e as Error).message.slice(0, 150)}` };
+  }
 }
 
 function escapeHtml(s: string): string {
