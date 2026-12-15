@@ -887,59 +887,187 @@ async function storageCard() {
 }
 
 // ---------- admin: sending ----------
+// v3.3.2 — the sending pane is rebuilt around IDENTITIES: one provider +
+// one API key + one sender email each, as many as the account needs. The
+// composer may only send from mailboxes whose domain matches one of them —
+// the same rule the providers enforce, now visible before the fact. Every
+// row carries its own "check API" probe: the provider is asked, in front
+// of the user's eyes, whether the key opens the account and whether the
+// sender email / domain is really registered there. Nothing is hidden.
 async function sendingPane() {
   let s;
   try { s = (await api.get('/api/admin/settings')).settings; } catch (e) { toast(errText(e), 'err'); return h('div'); }
 
-  const prov = h('select', { class: 'input' },
-    h('option', { value: 'none', selected: s.sending_provider === 'none' || undefined }, '—'),
-    h('option', { value: 'brevo', selected: s.sending_provider === 'brevo' || undefined }, 'Brevo'),
-    h('option', { value: 'resend', selected: s.sending_provider === 'resend' || undefined }, 'Resend'));
-  const key = h('input', { class: 'input ltr', placeholder: s.sending_api_key_set ? '•••••••• (saved)' : 'API key' });
-  const fromEmail = h('input', { class: 'input ltr', value: s.sending_from_email });
-  const fromName = h('input', { class: 'input', value: s.sending_from_name });
-  const testTo = h('input', { class: 'input ltr', placeholder: t('testTo') });
-
   // the live state of outgoing mail, visible before reading a single field:
-  // a warm open-shackle chip once a provider is configured, an icy frozen
+  // a warm open-shackle chip once a service is configured, an icy frozen
   // lock while the compose button stays locked everywhere else
-  const connected = s.sending_provider && s.sending_provider !== 'none';
-  const stateChip = connected
+  const savedIdents = Array.isArray(s.sending_identities) ? s.sending_identities : [];
+  const usableCount = savedIdents.filter((x) => x.key_set).length;
+  const stateChip = usableCount > 0
     ? h('span', { class: 'chip is-on' }, icon('lockOpen'), t('sendOpenTitle'))
     : h('span', { class: 'chip' }, icon('lock'), t('sendLockedTitle'));
+
+  // local editing model — each row: { id, provider, api_key, from_email, from_name, key_set }
+  const rows = savedIdents.map((x) => ({
+    id: x.id || `new_${Math.random().toString(36).slice(2, 8)}`,
+    provider: x.provider || 'brevo',
+    api_key: '',
+    from_email: x.from_email || '',
+    from_name: x.from_name || 'Cmail',
+    key_set: !!x.key_set,
+    fresh: false, // never saved yet
+  }));
+
+  const listWrap = h('div', { class: 'st-idents' });
+
+  const drawRow = (row) => {
+    const provSel = h('select', { class: 'input st-ident__prov', 'aria-label': t('provider') },
+      h('option', { value: 'brevo', selected: row.provider === 'brevo' || undefined }, 'Brevo'),
+      h('option', { value: 'resend', selected: row.provider === 'resend' || undefined }, 'Resend'));
+    provSel.addEventListener('change', () => { row.provider = provSel.value; });
+
+    const emailIn = h('input', { class: 'input ltr st-ident__email', placeholder: 'sender@your-domain.com', value: row.from_email, 'aria-label': t('fromEmail') });
+    emailIn.addEventListener('input', () => { row.from_email = emailIn.value.trim().toLowerCase(); });
+
+    // a saved key stays a sealed secret: the field shows its saved face and
+    // only accepts a REPLACEMENT, never echoes the stored value back
+    const keyIn = h('input', { class: 'input ltr st-ident__key', type: 'password', autocomplete: 'new-password',
+      placeholder: row.key_set ? t('identKeySaved') : 'API key' });
+    keyIn.addEventListener('input', () => { row.api_key = keyIn.value.trim(); });
+
+    const nameIn = h('input', { class: 'input st-ident__name', placeholder: t('fromName'), value: row.from_name, 'aria-label': t('fromName') });
+    nameIn.addEventListener('input', () => { row.from_name = nameIn.value.trim(); });
+
+    const keyChip = h('span', { class: `chip ${row.key_set ? 'is-on' : ''}` }, row.key_set ? t('identKeySet') : t('identKeyMissing'));
+
+    const status = h('div', { class: 'st-ident__status', 'aria-live': 'polite' });
+
+    const checkBtn = h('button', { class: 'btn btn--sm', onclick: async () => {
+      if (!row.from_email) { emailIn.focus(); return; }
+      if (!row.api_key && !row.key_set) { keyIn.focus(); return; }
+      checkBtn.disabled = true;
+      status.classList.remove('is-ok', 'is-bad');
+      status.textContent = t('checkRunning');
+      try {
+        const r = await api.post('/api/admin/send-check', {
+          identity_id: row.fresh ? undefined : row.id,
+          provider: row.provider,
+          from_email: row.from_email,
+          ...(row.api_key ? { api_key: row.api_key } : {}),
+        });
+        const ck = r.check ?? {};
+        status.textContent = '';
+        status.classList.remove('is-ok', 'is-bad');
+        if (!ck.ran) {
+          status.classList.add('is-bad');
+          status.append(h('div', { class: 'st-ident__verdict' }, `${t('checkFail')} ${ck.detail ? `(${ck.detail})` : ''}`));
+        } else {
+          const lines = [];
+          lines.push(h('div', { class: `st-ident__verdict ${ck.key_valid ? 'ok' : 'bad'}` },
+            icon(ck.key_valid ? 'check' : 'x'), ck.key_valid ? t('checkKeyOk') : `${t('checkKeyBad')} ${ck.detail ? `(${ck.detail})` : ''}`));
+          if (ck.key_valid) {
+            lines.push(h('div', { class: `st-ident__verdict ${ck.registered ? 'ok' : 'bad'}` },
+              icon(ck.registered ? 'check' : 'x'), ck.registered ? t('checkRegistered') : t('checkNotRegistered')));
+          }
+          if ((ck.items ?? []).length) {
+            const box = h('div', { class: 'st-ident__items mono' });
+            for (const it of ck.items.slice(0, 10)) {
+              box.append(h('div', { class: `st-ident__item ${it.state === 'verified' ? 'ok' : ''}` },
+                h('span', {}, it.label), h('span', { class: 'faint' }, it.state)));
+            }
+            lines.push(box);
+          }
+          status.classList.add(ck.key_valid && ck.registered ? 'is-ok' : 'is-bad');
+          for (const el of lines) status.append(el);
+        }
+      } catch (e2) {
+        status.classList.add('is-bad');
+        status.textContent = `${t('checkFail')} — ${errText(e2)}`;
+      }
+      checkBtn.disabled = false;
+    } }, icon('shield'), t('checkApi'));
+
+    const delBtn = h('button', { class: 'icon-btn st-ident__del', title: t('sendIdentRemove'), 'aria-label': t('sendIdentRemove'),
+      onclick: () => {
+        const i = rows.indexOf(row);
+        if (i >= 0) rows.splice(i, 1);
+        card.remove();
+        vibrate(5);
+      } }, icon('trash'));
+
+    const card = h('div', { class: 'st-ident' },
+      h('div', { class: 'row row--wrap st-ident__grid' },
+        provSel, emailIn, delBtn),
+      h('div', { class: 'row row--wrap st-ident__grid' },
+        keyIn, nameIn, keyChip),
+      h('div', { class: 'row row--wrap st-ident__acts' }, checkBtn),
+      status);
+    return card;
+  };
+
+  const redrawAll = () => {
+    clear(listWrap);
+    if (!rows.length) {
+      listWrap.append(h('div', { class: 'small muted st-idents__empty' }, t('sendIdentNone')));
+    }
+    for (const row of rows) listWrap.append(drawRow(row));
+  };
+  redrawAll();
+
+  const addBtn = h('button', { class: 'btn', onclick: () => {
+    rows.push({ id: `new_${Math.random().toString(36).slice(2, 8)}`, provider: 'brevo', api_key: '', from_email: '', from_name: 'Cmail', key_set: false, fresh: true });
+    redrawAll();
+  } }, icon('plus'), t('sendIdentAdd'));
+
+  const saveBtn = h('button', { class: 'btn btn--primary', onclick: async () => {
+    saveBtn.disabled = true;
+    try {
+      const payload = rows
+        .filter((r) => r.from_email && (r.api_key || r.key_set))
+        .map((r) => ({
+          id: r.fresh ? undefined : r.id,
+          provider: r.provider,
+          from_email: r.from_email,
+          from_name: r.from_name,
+          ...(r.api_key ? { api_key: r.api_key } : {}),
+        }));
+      await api.put('/api/admin/settings', { sending_identities: payload });
+      // refresh the boot status + the composer's domain gate cache, so the
+      // compose option and the picker obey the new truth right away
+      state.setup = await api.get('/api/setup/status').catch(() => state.setup);
+      state.sendDomains = null;
+      toast(t('settingsSaved'), 'ok');
+      if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'));
+    } catch (e) { toast(errText(e), 'err'); saveBtn.disabled = false; }
+  } }, t('saveSettings'));
+
+  // the real-letter test: a genuine send through the chosen service
+  const testIdent = h('select', { class: 'input', 'aria-label': t('sendTestAs') },
+    (rows.filter((r) => r.from_email).length
+      ? rows.filter((r) => r.from_email).map((r) => h('option', { value: r.id }, `${r.provider} — ${r.from_email}`))
+      : [h('option', { value: '' }, t('sendIdentNone'))]));
+  const testTo = h('input', { class: 'input ltr', placeholder: t('testTo') });
+  const testBtn = h('button', { class: 'btn', onclick: async () => {
+    if (!testTo.value.trim()) { testTo.focus(); return; }
+    testBtn.disabled = true;
+    try {
+      await api.post('/api/admin/test-send', { to: testTo.value.trim(), identity_id: testIdent.value || undefined });
+      toast(t('testOk'), 'ok');
+    } catch (e) { toast(errText(e), 'err'); }
+    testBtn.disabled = false;
+  } }, icon('send'), t('testSend'));
 
   return h('div', { class: 'glass card' },
     h('h3', { style: { margin: '0 0 10px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, t('sending'), stateChip),
     h('p', { class: 'small muted', style: { marginTop: 0 } },
       lang === 'fa'
-        ? 'برای ارسال ایمیل از Cmail، یک سرویس ارسال تراکنشی (مثل Brevo یا Resend) وصل کن؛ کلید API آن‌ها را وارد کن و فرستنده را تنظیم کن. دامنه‌ی فرستنده باید در آن سرویس تأیید شده باشد.'
-        : 'To send mail from Cmail, connect a transactional provider (Brevo or Resend), paste its API key and set the sender. The sender domain must be verified on the provider.'),
-    h('div', { class: 'field' }, h('label', {}, t('provider')), prov),
-    h('div', { class: 'field mt-1' }, h('label', {}, t('apiKey')), key),
-    h('div', { class: 'field mt-1' }, h('label', {}, t('fromEmail')), fromEmail),
-    h('div', { class: 'field mt-1' }, h('label', {}, t('fromName')), fromName),
-    h('div', { class: 'row mt-2 row--wrap' },
-      h('button', { class: 'btn btn--primary', onclick: async () => {
-        try {
-          await api.put('/api/admin/settings', {
-            sending_provider: prov.value,
-            sending_api_key: key.value.trim() || undefined,
-            sending_from_email: fromEmail.value.trim(),
-            sending_from_name: fromName.value.trim(),
-          });
-          // refresh the boot status so the compose option appears right away
-          state.setup = await api.get('/api/setup/status').catch(() => state.setup);
-          toast(t('settingsSaved'), 'ok');
-          if (location.hash.startsWith('#/settings')) renderSettings(document.getElementById('app'));
-        } catch (e) { toast(errText(e), 'err'); }
-      } }, t('saveSettings')),
-      h('button', { class: 'btn', onclick: async () => {
-        try {
-          await api.post('/api/admin/test-send', { to: testTo.value.trim() });
-          toast(t('testOk'), 'ok');
-        } catch (e) { toast(errText(e), 'err'); }
-      } }, icon('send'), t('testSend')),
-    ),
-    h('div', { class: 'field mt-2' }, h('label', {}, t('testTo')), testTo),
+        ? 'هر سرویس ارسال = یک فرستنده + یک کلید API. فقط صندوق‌هایی روی دامنه‌ی همین فرستنده‌ها می‌توانند ایمیل بفرستند — همان چیزی که سرویس‌های ارسال خودشان هم لازم دارند. با «بررسی API» با چشم خودت ببین کلید معتبر است و فرستنده واقعاً در سرویس ثبت شده؛ پیش از ذخیره هم می‌توانی بررسی کنی.'
+        : 'Each sending service = one sender email + one API key. Only mailboxes on the sender\u2019s domain may send — the same rule the providers enforce themselves. Use «Check API» to see, with your own eyes, that the key works and the sender is really registered there; you can check before saving too.'),
+    listWrap,
+    h('div', { class: 'row mt-2 row--wrap' }, addBtn, saveBtn),
+    h('div', { class: 'st-sendtest' },
+      h('div', { class: 'field' }, h('label', {}, t('sendTestAs')), testIdent),
+      h('div', { class: 'field' }, h('label', {}, t('testTo')), testTo),
+      h('div', { class: 'row' }, testBtn)),
   );
 }

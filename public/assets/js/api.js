@@ -10,6 +10,7 @@ export const state = {
   unread: 0,
   lockMode: 'totp', // what the top padlock asks for: 'totp' | 'password'
   sessionLocked: false, // v3.1.1: the server's lock fact for THIS session
+  sendDomains: null, // v3.3.2: the domains a sending service actually knows — null = not asked yet
 };
 
 const BASE = ''; // same-origin
@@ -152,6 +153,10 @@ export function errText(e) {
     db_error: 'dbErrGeneric',
     db_not_authorized: 'dbErrAuth',
     schema_outdated: 'dbErrSchema',
+    // v3.3.2 — the composer's domain gate says the truth in one sentence:
+    // which domains a sending service actually knows
+    domain_not_sending: 'domainNotSending',
+    invalid_email: 'invalidRecipient',
   };
   const mapped = map[e?.code];
   // the provider's own answer is diagnostic gold for outgoing mail — keep
@@ -159,6 +164,7 @@ export function errText(e) {
   // the Health panel is the only "detail" a human needs.
   if (mapped) {
     if (e?.code === 'send_failed' && e.detail) return `${t(mapped)} — ${String(e.detail).slice(0, 140)}`;
+    if (e?.code === 'domain_not_sending' && e.detail) return `${t(mapped)} (${String(e.detail).slice(0, 100)})`;
     return t(mapped);
   }
   return e?.detail ? `${t('error')} — ${e.detail}` : t('error');

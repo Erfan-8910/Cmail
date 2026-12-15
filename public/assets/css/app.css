@@ -3029,6 +3029,27 @@ button.note-panel__head { cursor: pointer; }
 }
 .compose__err svg { width: 13px; height: 13px; flex: none; }
 .compose__err.hidden { display: none; }
+/* v3.3.2 — the sending gate, made visible in the composer: the From error
+   wraps to its own line under the picker, the registered domains sit in a
+   quiet note, and a sheet with no sendable mailbox wears the banner */
+.compose__fromrow { flex-wrap: wrap; }
+.compose__fromrow .compose__err { flex-basis: 100%; margin-top: 2px; }
+.compose__sendnote {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 2px 9px; border-bottom: 1px solid var(--stroke);
+  font-size: 11px;
+}
+.compose__sendnote .mono { font-size: 11px; color: var(--muted); }
+.compose__gate {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 4px 0 8px; padding: 9px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  color: var(--danger); font-size: 12px; font-weight: 700;
+}
+.compose__gate svg { width: 15px; height: 15px; flex: none; }
+.compose__gate .mono { font-size: 11px; color: var(--danger); opacity: .85; }
+.grow-1 { flex: 1; min-width: 0; }
 .compose__draft { font-size: 11px; font-weight: 650; color: var(--muted); align-self: center; }
 .compose__send .spin--inline { display: inline-flex; }
 .spin--inline svg { animation: spinOnce .9s linear infinite; }
@@ -4497,6 +4518,44 @@ button.att-card { cursor: pointer; color: var(--fg); }
   .st-warn--full { animation: none; }
   .st-ring circle, .st-bar__seg, .st-kind__mini i { transition: none; }
 }
+
+/* v3.3.2 — the sending identities: one row per service, the API check's
+   verdict rendered as plainly as the user asked for it */
+.st-idents { display: flex; flex-direction: column; gap: 10px; }
+.st-idents__empty { padding: 10px 4px; }
+.st-ident {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px 12px; border-radius: 14px;
+  border: 1px solid var(--stroke); background: var(--field);
+}
+.st-ident__grid { gap: 8px; align-items: center; }
+.st-ident__grid .input { min-width: 0; }
+.st-ident__prov { max-width: 130px; }
+.st-ident__email { flex: 1 1 190px; }
+.st-ident__key { flex: 1 1 170px; }
+.st-ident__name { flex: 1 1 130px; }
+.st-ident__del { flex: none; }
+.st-ident__acts { gap: 8px; }
+.st-ident__status { font-size: 12px; font-weight: 650; }
+.st-ident__status.is-ok .st-ident__verdict.ok,
+.st-ident__verdict.ok { color: var(--ok, #3f9d63); }
+.st-ident__status.is-bad .st-ident__verdict.bad,
+.st-ident__verdict.bad { color: var(--danger); }
+.st-ident__verdict { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.st-ident__verdict svg { width: 13px; height: 13px; flex: none; }
+.st-ident__items {
+  display: flex; flex-direction: column; gap: 2px;
+  margin-top: 4px; padding: 7px 9px; border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  font-size: 10.5px; direction: ltr; text-align: left;
+}
+.st-ident__item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.st-ident__item.ok { color: var(--ok, #3f9d63); }
+.st-sendtest {
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--stroke);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.st-sendtest .field { margin: 0; }
 /* the one-press cleanup earns its own busy spinner */
 .st-clean.is-busy { pointer-events: none; opacity: .7; }
 .st-clean.is-busy .icn { animation: spinOnce .9s linear infinite; }

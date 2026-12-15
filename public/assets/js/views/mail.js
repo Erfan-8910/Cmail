@@ -2523,6 +2523,22 @@ export async function openCompose(prefill = {}) {
   if (document.querySelector('.modal--compose')) return;
   if (!state.addresses.length) await api.get('/api/addresses').then((r) => state.addresses = r.addresses ?? []).catch(() => {});
 
+  // v3.3.2 — the sending gate made visible BEFORE anything is written: ask
+  // the server which mailbox domains a sending service actually knows.
+  // A mailbox on any other domain is the exact origin of the silent 422
+  // the providers used to answer — here it is said in plain sight instead.
+  // null (endpoint unreachable) keeps the old behaviour, no gating.
+  if (!Array.isArray(state.sendDomains)) {
+    state.sendDomains = await api.get('/api/emails/sendable-domains')
+      .then((r) => (Array.isArray(r.domains) ? r.domains : null))
+      .catch(() => null);
+  }
+  const domOfAddr = (a) => String(a?.address ?? '').split('@')[1]?.trim().toLowerCase() ?? '';
+  const sendList = Array.isArray(state.sendDomains) ? state.sendDomains : null;
+  const canSend = (a) => !sendList || sendList.includes(domOfAddr(a));
+  const sendableCount = state.addresses.filter(canSend).length;
+  const sendBlocked = !!(sendList && sendableCount === 0);
+
   const DRAFT_KEY = 'cmail_draft';
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null'); } catch { saved = null; }
@@ -2537,9 +2553,22 @@ export async function openCompose(prefill = {}) {
   api.get('/api/emails/templates').then((r) => { tpls = r.templates ?? []; }).catch(() => {});
 
   const fromSel = h('select', { class: 'input compose__sel' },
-    state.addresses.map((a) => h('option', { value: a.id, selected: a.id === state.currentAddressId || undefined }, a.address)));
-  // the active account may be missing from a stale list — never send from a blank choice
-  if (!state.addresses.some((a) => a.id === fromSel.value) && state.addresses[0]) fromSel.value = state.addresses[0].id;
+    state.addresses.map((a) => {
+      const ok = canSend(a);
+      // a domain no sending service knows cannot carry the letter — the
+      // option wears the fact on its face, and loses its click when a
+      // registered sender exists to choose instead
+      const label = ok ? a.address : `${a.address} — ${t('domainNotSendingShort')}`;
+      return h('option', { value: a.id, disabled: !ok && sendableCount > 0 ? true : undefined, selected: a.id === state.currentAddressId || undefined }, label);
+    }));
+  // prefer the active account, but only when it can actually send — never
+  // boot the sheet with a sender the provider will refuse
+  const bootPick = (state.addresses.some((a) => a.id === state.currentAddressId && canSend(a)))
+    ? state.currentAddressId
+    : (state.addresses.find((a) => canSend(a))?.id ?? state.addresses[0]?.id ?? '');
+  if (bootPick && state.addresses.some((a) => a.id === bootPick)) fromSel.value = bootPick;
+  else if (fromSel.options[0]) fromSel.value = fromSel.options[0].value;
+  fromSel.addEventListener('change', () => { fromErr.classList.add('hidden'); });
   const fromAva = h('span', { class: 'email-row__ava', style: { width: '26px', height: '26px', borderRadius: '9px', fontSize: '12px' } }, '');
   const syncFromAva = () => {
     const a = state.addresses.find((x) => x.id === fromSel.value);
@@ -2578,6 +2607,20 @@ export async function openCompose(prefill = {}) {
     }
   }
   const toErr = h('div', { class: 'compose__err hidden' }, icon('x'), h('span', {}, ''));
+  // v3.3.2 — the From row gets its own honest error line, and the registered
+  // domains sit under the picker in plain sight
+  const fromErr = h('div', { class: 'compose__err hidden' }, icon('x'), h('span', {}, ''));
+  const fromNote = sendList && sendList.length
+    ? h('div', { class: 'compose__sendnote' },
+        h('span', { class: 'faint' }, `${t('sendDomainsNote')}:`),
+        h('span', { class: 'mono ltr' }, sendList.join(', ')))
+    : null;
+  const gateBanner = sendBlocked
+    ? h('div', { class: 'compose__gate' },
+        icon('lock'),
+        h('span', { class: 'grow-1' }, t('noSendableAddr')),
+        h('span', { class: 'mono ltr' }, sendList.length ? sendList.join(', ') : '—'))
+    : null;
 
   // v3.2.5 — the signature follows the account: auto-appended while the
   // sheet is still empty, insertable later with its own tool key
@@ -2746,9 +2789,11 @@ export async function openCompose(prefill = {}) {
     title: t('composeTitle'), iconName: 'send', wide: true, cls: 'modal--compose',
     body: [
       h('div', { class: 'compose' },
+        ...(gateBanner ? [gateBanner] : []),
         h('div', { class: 'compose__line' },
           h('span', { class: 'compose__k' }, t('from')),
-          h('div', { class: 'compose__v compose__fromrow' }, fromAva, fromSel)),
+          h('div', { class: 'compose__v compose__fromrow' }, fromAva, fromSel, fromErr)),
+        ...(fromNote ? [fromNote] : []),
         h('div', { class: 'compose__line' },
           h('span', { class: 'compose__k' }, t('to_')),
           h('div', { class: 'compose__v' }, to, ccBtn, toErr)),
@@ -2789,6 +2834,16 @@ export async function openCompose(prefill = {}) {
   });
 
   const send = async () => {
+    const fromAddr = state.addresses.find((a) => a.id === fromSel.value);
+    // v3.3.2 — the gate is the server's word too: a sender whose domain no
+    // sending service knows is stopped HERE, with the sentence, not with a
+    // provider's 422 after the fact
+    if (sendList && !canSend(fromAddr)) {
+      fromErr.querySelector('span').textContent = t('domainNotSending');
+      fromErr.classList.remove('hidden');
+      fromSel.focus();
+      return;
+    }
     const toVal = to.value.trim();
     const badTo = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toVal);
     const emptyBody = !body.value.trim();
@@ -2828,6 +2883,11 @@ export async function openCompose(prefill = {}) {
       window.dispatchEvent(new CustomEvent('cmail:refresh-mail'));
     } catch (e) {
       island.hide();
+      // the server's domain verdict lands next to the picker it belongs to
+      if (e?.code === 'domain_not_sending') {
+        fromErr.querySelector('span').textContent = e.detail ? `${t('domainNotSending')} (${String(e.detail).slice(0, 100)})` : t('domainNotSending');
+        fromErr.classList.remove('hidden');
+      }
       toast(errText(e), 'err');
       btn.disabled = false;
       clear(btn);
