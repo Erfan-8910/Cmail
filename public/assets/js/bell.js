@@ -64,10 +64,17 @@ export function stopBell() {
   data = null;
 }
 
+let visHooked = false;
 function startPolling() {
   if (pollT) return;
   pollT = setInterval(refreshBell, 20_000);
   startStream(); // v3.3.0 — the second-by-second wire alongside the poll
+  // v3.3.4 — a buried tab leans on the SSE wire; the 20 s poll no longer
+  // wakes it, and the moment it returns to view the poll catches up
+  if (!visHooked && typeof document !== 'undefined') {
+    visHooked = true;
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBell(); });
+  }
   refreshBell();
 }
 
@@ -130,6 +137,7 @@ function ingestEvent(ev) {
 
 async function refreshBell() {
   if (!isAdmin()) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
   if (fetching) return;
   fetching = true;
   try {

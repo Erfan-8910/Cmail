@@ -1,8 +1,54 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-333) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-334) and [README.fa.md](README.fa.md);
 this file is the ledger.
+
+## 3.3.4 — 2026-12-20
+
+**Simple mode for weak systems, and a room that rests when you do.** A field
+report from MORY showed Cmail alone holding a laptop GPU at 74% (70 °C) on the
+discrete card and 46% on the integrated one. The cost was the room: a fixed
+full-screen stage with two turning 145vmax/105vmax conic beams behind
+`filter: blur(90px)`, three drifting blurred glows, an SVG grain layer, about
+65 live `backdrop-filter` glass rules over that, a custom pointer follower and
+timers that kept working in a buried tab. The liquid-glass look remains the
+default; the heavy part now stops when nobody is using it, and weak systems
+get a real light theme.
+
+### Simple (lite) mode — `Settings → Appearance → Display mode`
+- one press swaps the moving stage, grain, every `backdrop-filter` blur,
+decorative animation, transitions and the custom pointer for flat, opaque
+surfaces and the native system pointer
+- opens in Daylight (Dark stays one press away), keeps every feature and
+both languages/RTL, and persists per device in `cmail_lite` (`1` on, `0`
+off, absent = auto); the saved cursor design returns with full glass
+- *Reset appearance* also returns to full glass
+
+### Automatic and quiet by default
+- `prefers-reduced-motion`, Save-Data, <=2 GB device memory or <=2 logical
+cores select Simple mode automatically until the user picks either mode by
+hand; an automatic start is explained under the switch
+- in full glass, every CSS animation pauses after 8 quiet seconds
+(`html[data-ambient='paused']`) and wakes on the first pointer, key, wheel,
+touch or scroll; a hidden tab pauses at once and wakes on return
+- one global `prefers-reduced-motion` rule now stops animation and
+transitions in every component (not only the old 18 rules), hides the
+custom pointer and keeps the stage still
+- the bell's 20 s poll no longer wakes a hidden tab; the SSE wire keeps
+delivering events and the poll catches up on visibility
+
+### Tests and docs
+- new Node-only `scripts/test-334.mjs` exercises mode selection, automatic
+detection, persistence across reloads, idle/hidden pause, both-language
+strings, and the built bundle; `scripts/run-all-334.sh` runs the full cycle
+- README.md, README.fa.md, docs/USAGE.md and docs/USAGE.fa.md describe the
+new setting and the idle behaviour
+
+Tested: `tsc` clean, i18n parity **1123/1123**, security matrix **113/113**,
+v3.3.2 send-gate suite **21/21**, v3.3.3 suite **15/15**, new v3.3.4 suite
+**31/31**, bundle built with the 3.3.4 stamp. Real laptop GPU temperature
+was not measured in the headless VM.
 
 ## 3.3.3 — 2026-12-15
 

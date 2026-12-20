@@ -8,6 +8,7 @@ import { healthPane } from '../health.js';
 import { sharePane } from './share.js';
 import { notifySupported, permissionState, notifyEnabled, requestEnable, disable as disableNotify, sendTestNotification, onPermissionChange } from '../notify.js';
 import { CURSORS, CURSOR_SIZES, currentCursor, applyCursor, currentCursorSize, applyCursorSize, cursorPreview, HAS_DESIGN } from '../cursors.js';
+import { isLite, litePreference, setLite } from '../perf.js';
 
 // the active settings tab survives re-renders (mood switching redraws the pane)
 let settingsTab = '';
@@ -93,6 +94,7 @@ export async function renderSettings(root, arg) {
     confirmBox(t('stResetAppearance'), () => {
       setTheme('dark');
       setAccent('green');
+      setLite(false);
       toast(t('stResetDone'), 'ok', 1600);
       vibrate(6);
     }, true);
@@ -149,6 +151,18 @@ async function appearancePane() {
   const pane = h('div', { class: 'settings-grid' });
   const isAdmin = state.user?.role === 'admin';
 
+  // v3.3.4 — display mode: full liquid glass or Simple (lite) for weak
+  // systems. Choosing Simple also lands on Daylight; the theme chips below
+  // still let the user pick Day or Dark inside Simple mode.
+  const modeRow = h('div', { class: 'set-row set-row--tight' },
+    h('div', {}, h('div', { class: 'set-row__t' }, t('liteModeT')), h('div', { class: 'set-row__d' }, t('liteModeD'))),
+    h('div', { class: 'row' },
+      h('button', { class: `chip chip--iconed ${!isLite() ? 'is-on' : ''}`, 'aria-pressed': String(!isLite()), onclick: () => { setLite(false); vibrate(5); redraw(); } }, icon('spark'), t('liteFull')),
+      h('button', { class: `chip chip--iconed ${isLite() ? 'is-on' : ''}`, 'aria-pressed': String(isLite()), onclick: () => { setLite(true); setTheme('light'); toast(t('liteOnToast'), 'ok', 1800); vibrate(5); redraw(); } }, icon('leaf'), t('liteSimple'))));
+  const modeAutoNote = litePreference() === 'auto' && isLite()
+    ? h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, t('liteAutoNote'))
+    : null;
+
   // theme — the whole panel follows, saved on the spot
   const themeRow = h('div', { class: 'set-row set-row--tight' },
     h('div', {}, h('div', { class: 'set-row__t' }, t('lookThemeT')), h('div', { class: 'set-row__d' }, t('lookThemeD'))),
@@ -168,6 +182,8 @@ async function appearancePane() {
   pane.append(
     h('div', { class: 'glass card set-card' },
       h('h3', { class: 'set-card__t' }, icon('sun'), t('appearance')),
+      modeRow,
+      modeAutoNote,
       themeRow,
       langRow),
     paletteCard(),
@@ -359,6 +375,7 @@ function cursorCard() {
   return h('div', { class: 'glass card set-card' },
     h('h3', { class: 'set-card__t' }, icon('mouse'), t('cursorCardTitle')),
     h('p', { class: 'small muted set-card__d' }, t('cursorCardD')),
+    isLite() ? h('p', { class: 'small muted set-card__d' }, t('liteCursorNote')) : null,
     grid,
     h('div', { class: 'set-row set-row--tight', style: { marginTop: '12px' } },
       h('div', {},

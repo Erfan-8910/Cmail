@@ -113,7 +113,9 @@ Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxe
 
 ## Make it yours
 
-**Settings → Appearance:** Dark or Daylight, fourteen named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns dark + green in one press), Persian (RTL) or English — all applied instantly and remembered.
+**Settings → Appearance:** **Display mode** — Full glass or **Simple (lite)** for weak systems; Dark or Daylight, fourteen named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns full glass + dark + green in one press), Persian (RTL) or English — all applied instantly and remembered.
+
+**Simple (lite) mode** is the light room for slow laptops and integrated graphics: no moving stage, no grain, no backdrop blur, no decorative animation and the normal system pointer. It opens in Daylight (Dark is still one press away), keeps every feature, and is remembered per device. On weak hardware — reduced motion, Save-Data, 2 GB memory or 2 cores — it turns on by itself and says so under the switch. In full glass, the page still rests when you do: after 8 quiet seconds all animations pause, and a hidden tab pauses at once until you come back.
 
 **Settings → Security:** change password, enable TOTP two-factor, switch username-at-sign-in.
 

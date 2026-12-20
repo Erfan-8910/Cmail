@@ -28,6 +28,8 @@
 //  · the choice lives in localStorage and re-applies on every boot;
 //  · applied ONCE on the document element — it holds itself everywhere in
 //    the app, on every surface the app ever paints.
+import { isLite } from './perf.js';
+
 export const CURSORS = [
   { id: 'default', key: 'cursorDefault' },
   { id: 'orb', key: 'cursorOrb' },
@@ -159,6 +161,15 @@ export function applyCursor(id) {
   if (!DESIGNS[id]) id = 'default';
   html.classList.remove('cur-fx-on');
   localStorage.setItem(LS_KEY, id);
+  // v3.3.4 — Simple mode hands the pointer back to the OS: the follower has
+  // no rAF move path, no breathing animation and no blur to pay for. The
+  // saved design stays in localStorage and returns with full glass.
+  if (isLite()) {
+    hideFx();
+    if (fx) { fx.remove(); fx = null; }
+    fxId = 'default';
+    return;
+  }
   if (id === 'default') {
     hideFx();
     if (fx) { fx.remove(); fx = null; }
@@ -184,7 +195,7 @@ export function installCursorStates() {
   installed = true;
 
   window.addEventListener('pointermove', (e) => {
-    if (!fx) return;
+    if (!fx || isLite()) return;
     // v3.3.0 — a finger drags the page, it does not park a cursor: touch
     // moves never glue the follower on, a mouse or a pen always does
     if (e.pointerType === 'touch') return;

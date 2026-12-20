@@ -18,6 +18,7 @@ import { lockNow, maybeLock, isLocked, forceLockUI } from './lockscreen.js';
 import { initNotifications, showMailNotification } from './notify.js';
 import { bellButton, stopBell } from './bell.js';
 import { applyCursor, applyCursorSize, installCursorStates } from './cursors.js';
+import { initPerf, isLite } from './perf.js';
 
 const app = document.getElementById('app');
 const pillbar = document.getElementById('pillbar');
@@ -778,6 +779,10 @@ export function updateUnreadBadge() {
   // sections that opened on top of each other
   if (window.__cmailBooted) return;
   window.__cmailBooted = true;
+  // v3.3.4 — Simple mode / idle pause land before anything paints: weak or
+  // reduced-motion systems never see a single blurred frame, and every other
+  // system still pauses its animations after a few quiet seconds
+  initPerf();
   // v3.2.8 — the pointer's wardrobe choice lands before anything paints,
   // so the cursor never flickers from the OS default into the picked face
   // v3.3.1 — and the size dial lands with it (a standard range: small,
@@ -787,6 +792,11 @@ export function updateUnreadBadge() {
   // v3.2.9 — the wardrobe's live states (busy while a request runs, press
   // while the button is down) ride the same choice, app-wide
   installCursorStates();
+  // the pointer wardrobe follows Simple mode: the custom follower retires
+  // while lite is on and returns when the user goes back to full glass
+  window.addEventListener('cmail:lite-changed', () => {
+    applyCursor(localStorage.getItem('cmail_cursor') ?? 'default');
+  });
   // the notification pipe registers quietly when the user already opted in
   initNotifications();
   // v3.2.9 — any endpoint the worker refuses with suspended_share raises the
@@ -795,7 +805,9 @@ export function updateUnreadBadge() {
   window.addEventListener('cmail:share-frozen', () => {
     if (state.user?.role === 'share') shareFrozen(state.user.share);
   });
-  setTheme(localStorage.getItem('cmail_theme') ?? 'dark');
+  // Simple (lite) mode opens in Daylight when the user has no saved theme yet
+  const savedTheme = localStorage.getItem('cmail_theme');
+  setTheme(savedTheme ?? (isLite() ? 'light' : 'dark'));
   // older builds shipped other accent names — fold everything into the
   // palettes that carry their color's own name
   const LEGACY = {

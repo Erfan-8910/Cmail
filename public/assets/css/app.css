@@ -5140,3 +5140,95 @@ html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
 .share-addrperm__name .icn { width: 13px; height: 13px; color: var(--acc); flex: none; }
 .chip--sm { font-size: 10.5px; padding: 3px 9px; }
 
+/* ============================================================
+   v3.3.4 — the quiet room
+   · html[data-ambient='paused'] — the page had no input for a few seconds
+     (or the tab is hidden): every decorative CSS animation pauses. The
+     first pointer/key/wheel/touch wakes it through perf.js.
+   · html[data-lite='1'] — Simple (lite) mode: the stage, grain, blur and
+     decorative motion step aside for flat, opaque surfaces and native
+     controls. All features stay; only the paint bill goes down.
+   · prefers-reduced-motion — the same calm for every user who asked the
+     system for it, in every component (not only the old 18 rules).
+   ============================================================ */
+html[data-ambient='paused'] *,
+html[data-ambient='paused'] *::before,
+html[data-ambient='paused'] *::after { animation-play-state: paused !important; }
+
+html[data-lite='1'] {
+  --liquid-blur: 0px;
+  --shadow: 0 2px 10px -6px rgba(20, 30, 20, .18);
+  --shadow-soft: 0 1px 4px -2px rgba(20, 30, 20, .14);
+  --inset: none;
+}
+html[data-lite='1'][data-theme='light'] {
+  --bg: var(--mood-bg-l, #f3f6ef);
+  --panel: #ffffff;
+  --panel-2: #ffffff;
+  --panel-3: #ffffff;
+  --field: #ffffff;
+  --stroke: rgba(34, 46, 36, .14);
+  --stroke-2: rgba(34, 46, 36, .24);
+  --hover: #eef2ec;
+  --scrim: rgba(40, 52, 42, .38);
+}
+html[data-lite='1'][data-theme='dark'] {
+  --bg: var(--mood-bg, #161c17);
+  --panel: color-mix(in srgb, var(--mood-bg, #161c17) 86%, #ffffff);
+  --panel-2: color-mix(in srgb, var(--mood-bg, #161c17) 80%, #ffffff);
+  --panel-3: color-mix(in srgb, var(--mood-bg, #161c17) 76%, #ffffff);
+  --field: color-mix(in srgb, var(--mood-bg, #161c17) 92%, #000000);
+  --hover: rgba(255, 255, 255, .07);
+  --stroke: rgba(255, 255, 255, .12);
+  --stroke-2: rgba(255, 255, 255, .2);
+}
+
+/* the moving room retires completely in Simple mode */
+html[data-lite='1'] .bg-stage,
+html[data-lite='1'] .auth-aurora,
+html[data-lite='1'] .ab-ribbon__aurora { display: none !important; }
+html[data-lite='1'] body { background: var(--bg) !important; }
+
+/* no live blur, no grain animation, no transitions: the browser only paints
+   what changes around the click or keystroke */
+html[data-lite='1'] *,
+html[data-lite='1'] *::before,
+html[data-lite='1'] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+html[data-lite='1'] .cur-fx {
+  display: none !important;
+  animation: none !important;
+}
+/* the glass cards keep their borders and tints — only on solid surfaces */
+html[data-lite='1'] .toast__bar,
+html[data-lite='1'] .loadbar i,
+html[data-lite='1'] .st-bar__seg,
+html[data-lite='1'] .st-kind__mini i { animation: none !important; }
+
+/* reduced motion: pause every movement, wherever a component forgot its
+   own rule. The stage stays as a still backdrop; the custom pointer retires. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  html:not([data-lite='1']) .bg-stage::before,
+  html:not([data-lite='1']) .bg-stage::after,
+  html:not([data-lite='1']) .bg-stage i,
+  html:not([data-lite='1']) .bg-stage b,
+  html:not([data-lite='1']) .bg-stage b::before { animation: none !important; }
+  html *,
+  html *::before,
+  html *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  html .cur-fx { display: none !important; }
+  html.cur-fx-on, html.cur-fx-on * { cursor: auto !important; }
+  html.cur-fx-on input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="submit"]),
+  html.cur-fx-on textarea,
+  html.cur-fx-on [contenteditable="true"] { cursor: text !important; }
+}
+
