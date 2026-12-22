@@ -1,6 +1,6 @@
 // Cmail — app shell: boot, router, floating pill navigation + account switcher
 import { api, state, errText } from './api.js';
-import { t, setLang, lang } from './i18n.js';
+import { t, setLang, lang, nextLang } from './i18n.js';
 import { h, clear, icon, toast, vibrate, avatarColor, closeAllOverlays, confirmBox, copyText, shareFrozen, shareUnfrozen } from './ui.js';
 import * as island from './island.js';
 import { openCmdk, closeCmdk, cmdkIsOpen, cmdkKey } from './cmdk.js';
@@ -335,7 +335,7 @@ function buildShell() {
       icon('search'), h('span', { class: 't' }, t('searchMail')), h('kbd', { class: 'kbd' }, isMac() ? '⌘K' : 'Ctrl K')),
     h('span', { class: 'pillbar__sep' }),
     shellThemeBtn,
-    h('button', { class: 'icon-btn', title: t('language'), 'aria-label': t('language'), onclick: () => { setLang(lang === 'fa' ? 'en' : 'fa'); route(); } }, icon('globe')),
+    h('button', { class: 'icon-btn', title: t('language'), 'aria-label': t('language'), onclick: () => { setLang(nextLang()); route(); } }, icon('globe')),
   );
   // v3.2.8 — the admin bell: one glass bell for the system's own news
   if (state.user?.role === 'admin') pbEnd.append(bellButton());
