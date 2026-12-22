@@ -8,7 +8,7 @@ fresh() {
   pkill -f "wrangler dev" 2>/dev/null || true
   sleep 2
   rm -rf .wrangler/state
-  npx wrangler dev --port 8787 --test-scheduled > /tmp/wrangler-dev.log 2>&1 &
+  npx wrangler dev --port 8787 --ip 127.0.0.1 --test-scheduled > /tmp/wrangler-dev.log 2>&1 &
   for i in $(seq 1 40); do
     curl -s -o /dev/null http://127.0.0.1:8787/api/health && break
     sleep 1
@@ -24,6 +24,15 @@ npm run build --silent
 
 echo "== v3.3.4 perf suite (Simple mode, idle pause, persistence) =="
 node scripts/test-334.mjs
+
+echo "== v3.3.4 UI/perf/bell focused suite =="
+node scripts/test-334-ui.mjs
+
+echo "== v3.3.4 round 3 (phone rebuild, mail list, cursor, sending, domains) =="
+node scripts/test-334-round3.mjs
+
+echo "== v3.3.4 round 4 (top bar, drawer/z-order, inbox/reader/compose, swipe, upload meter) ==="
+node scripts/test-334-round4.mjs
 
 echo "== security matrix =="
 fresh

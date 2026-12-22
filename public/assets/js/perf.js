@@ -10,8 +10,10 @@
 //  · Auto detection — `prefers-reduced-motion`, Save-Data, <=2 GB device
 //    memory or <=2 logical cores turn Simple mode on until the user picks
 //    either mode by hand.
-//  · Idle pause — after a few quiet seconds the page pauses every CSS
-//    animation; any pointer/key/wheel/touch wakes it again. A hidden tab is
+//  · Idle pause — after a few quiet seconds the page pauses its decorative
+//    ambient animations only (stage, auroras, breathing dots/badges); menus,
+//    dialogs, toasts and page entrances must never freeze at opacity 0. Any
+//    pointer/key/wheel/touch wakes it again. A hidden tab is
 //    paused at once. Polling timers keep their own (slower) hidden-tab rules,
 //    so new-mail notifications still arrive.
 //
@@ -143,7 +145,15 @@ export function initPerf() {
   try {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     mq?.addEventListener?.('change', () => {
+      const was = isLite();
       applyAttributes();
+      if (isLite() !== was) {
+        try {
+          window.dispatchEvent(new CustomEvent('cmail:lite-changed', {
+            detail: { lite: isLite(), preference: litePreference() },
+          }));
+        } catch { /* very old browser */ }
+      }
       wake();
     });
   } catch { /* no media query support */ }

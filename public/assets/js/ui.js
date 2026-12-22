@@ -413,6 +413,15 @@ export function shareUnfrozen(resumed = false) {
 // retires the dialog AND its Escape listener together
 const liveClosers = new Set();
 
+// v3.3.4 — floating widgets outside ui.js (the bell panel) register their own
+// closer so navigation retires BOTH the DOM node and its module state/listeners
+// (removing the node behind the module's back left a stale panelEl behind).
+export function registerOverlayCloser(fn) {
+  if (typeof fn !== 'function') return () => {};
+  liveClosers.add(fn);
+  return () => { liveClosers.delete(fn); };
+}
+
 export function closeAllOverlays() {
   for (const fn of [...liveClosers]) { try { fn(); } catch { /* already gone */ } }
   // floating menus + account popovers die with the page too; the mail view

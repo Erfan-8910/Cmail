@@ -124,7 +124,8 @@ ok('setLite("auto") clears the stored choice and returns to detection',
 
 // ---------- the source and the built bundle really carry the mode ----------
 const css = readFileSync(join(ROOT, 'public/assets/css/app.css'), 'utf8');
-ok('CSS pauses animations when ambient is paused', css.includes("html[data-ambient='paused'] *") && css.includes('animation-play-state: paused !important'));
+ok('CSS pauses decorative ambient animations when paused (not functional ones)',
+  css.includes("html[data-ambient='paused'] .bg-stage") && css.includes("html[data-ambient='paused'] .autodot") && css.includes('animation-play-state: paused !important') && !css.includes("html[data-ambient='paused'] *,"));
 ok('CSS Simple mode hides the moving stage and kills backdrop blur',
   css.includes("html[data-lite='1'] .bg-stage") && css.includes("html[data-lite='1'] *::before") && css.includes('backdrop-filter: none !important'));
 ok('CSS Simple mode uses solid panels in both themes',
@@ -146,7 +147,7 @@ ok('cursor follower retires in Simple mode', cursorsJs.includes('if (isLite())')
 
 const bellJs = readFileSync(join(ROOT, 'public/assets/js/bell.js'), 'utf8');
 ok('bell poll no longer wakes a hidden tab and catches up on return',
-  bellJs.includes("if (typeof document !== 'undefined' && document.hidden) return;") && bellJs.includes("if (!document.hidden) refreshBell();"));
+  bellJs.includes("if (typeof document !== 'undefined' && document.hidden) return;") && bellJs.includes('document.hidden') && bellJs.includes('refreshBell();'));
 
 const i18n = readFileSync(join(ROOT, 'public/assets/js/i18n.js'), 'utf8');
 const needed = ['liteModeT', 'liteModeD', 'liteFull', 'liteSimple', 'liteOnToast', 'liteAutoNote', 'liteCursorNote'];

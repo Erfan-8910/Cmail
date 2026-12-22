@@ -8,7 +8,7 @@
 import { api, errText } from '../api.js';
 import { t, lang } from '../i18n.js';
 import { h, clear, icon, toast, modal, copyText, vibrate } from '../ui.js';
-import { copyLine, dnsTable } from './auth.js';
+import { domainGuide } from './domguide.js';
 
 const POLL_MS = 4000;
 
@@ -83,28 +83,7 @@ export function openDomainWizard(domain, { onDone, onExit } = {}) {
   }
 
   function guide() {
-    const lnk = h('a', { class: 'btn btn--sm', href: 'https://dash.cloudflare.com', target: '_blank', rel: 'noopener' },
-      icon('external'), 'Cloudflare Dashboard');
-    return h('div', { class: 'wiz__guide' },
-      guideStep('globe', t('wizConn1'), lnk),
-      guideStep('mail', t('wizConn2')),
-      guideStep('columns', t('wizConn3')),
-      guideStep('check', t('wizConn4')),
-      h('details', { class: 'tut__manual wiz__dns' },
-        h('summary', {}, t('wizDnsToggle')),
-        dnsTable([
-          ['MX', '@', 'route1.mx.cloudflare.net', '10'],
-          ['MX', '@', 'route2.mx.cloudflare.net', '20'],
-          ['MX', '@', 'route3.mx.cloudflare.net', '30'],
-        ]),
-        copyLine('v=spf1 include:_spf.mx.cloudflare.net ~all')),
-    );
-  }
-
-  function guideStep(icn, text, extra) {
-    return h('div', { class: 'wiz__gstep' },
-      h('span', { class: 'wiz__gicn' }, icon(icn)),
-      h('div', { class: 'wiz__gtxt' }, h('p', {}, text), extra ? extra : null));
+    return h('div', { class: 'wiz__guide' }, domainGuide({ name: domain.name }));
   }
 
   // ---------- stage 2 · verify ----------

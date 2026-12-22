@@ -29,26 +29,218 @@ off, absent = auto); the saved cursor design returns with full glass
 - `prefers-reduced-motion`, Save-Data, <=2 GB device memory or <=2 logical
 cores select Simple mode automatically until the user picks either mode by
 hand; an automatic start is explained under the switch
-- in full glass, every CSS animation pauses after 8 quiet seconds
-(`html[data-ambient='paused']`) and wakes on the first pointer, key, wheel,
-touch or scroll; a hidden tab pauses at once and wakes on return
+- in full glass, decorative ambient animations pause after 8 quiet seconds
+(`html[data-ambient='paused']`) and wake on the first pointer, key, wheel,
+touch or scroll; menus, dialogs, toasts and page entrances are never paused
+(a global pause froze them at opacity 0 when they started while idle); a
+hidden tab pauses at once and wakes on return
 - one global `prefers-reduced-motion` rule now stops animation and
 transitions in every component (not only the old 18 rules), hides the
 custom pointer and keeps the stage still
 - the bell's 20 s poll no longer wakes a hidden tab; the SSE wire keeps
 delivering events and the poll catches up on visibility
 
+### Field round — top bar, layout jumps and the bell
+- **Top bar (pillbar):** safe-area top/side insets (`--safe-top`, `--pill-top`,
+  `--shell-top`), 44 px touch targets for buttons/avatar/search/brand, long
+  account names truncate with ellipsis, compact spacing at 320 px and no
+  overlap or overflow in fa/en from 320 to 1440 px
+- **Layout jumps:** a pre-paint `boot.js` applies saved language/direction,
+  theme, accent and Simple mode before the first frame (fixes the whole-page
+  RTL↔LTR flip on English cold loads: CLS 0.54 phone / 0.89 desktop → 0);
+  the mail view no longer nests a second `.view--full` (content top moved
+  from 132/152 px to 66/76 px); the load bar animates with `transform` only;
+  the account oval and inbox meta reserve their space before data arrives;
+  mobile rows are the intended two lines (~101 px → ~84 px) with matching
+  skeletons; list repaints anchor the visible row so new mail does not shift
+  the scroll position; the reader skeleton reserves its top bar; attachment
+  images are lazy/async with intrinsic size
+- **Bell:** the baseline is initialised from the first poll regardless of the
+  Chrome-notification switch (the first SSE event is no longer swallowed);
+  early events are kept for the first merge; stale poll snapshots merge live
+  arrivals and never step the badge backwards; the panel registers with
+  `closeAllOverlays` (closes on navigation), repositions on resize instead of
+  closing, closes on Escape, and preserves list scroll on live arrivals;
+  mark-seen / delete / clear-all are optimistic with rollback and an error
+  toast; loading, offline/retry and empty states exist; row double padding is
+  gone (74 px → 54 px rows) and tools are 36 px (40 px on touch); the SSE
+  wire backs off only when `EventSource` is CLOSED and resets on `online`
+
+### Field round 2 — first-run intro, the cursor wardrobe, the composer and faster panes
+- **First-run intro (`intro.js`):** a three-step welcome (welcome → live
+  preferences → ready) opens on first launch (`cmail_intro_done`), with a real
+  preview card that follows every pick: Persian/English and RTL/LTR, Dark/
+  Daylight, Full glass/Simple (lite), fourteen accents and the cursor design +
+  size. Changes apply immediately through the same theme/accent/language
+  setters as the app, Simple mode disables the cursor choices live, the focus
+  is trapped, Escape skips, and `Settings → Appearance → Show intro again`
+  replays it any time. Full fa/en strings and RTL/LTR layouts.
+- **Cursor wardrobe:** rewritten follower that draws 11 designs (the original
+  set plus Bolt, Little ghost, Rocket and Crown), follows `pointerrawupdate`
+  with a direct transform (no rAF queue, no backdrop-filter), hides over text
+  fields, scales with the size dial, and injects the same static SVG cursor
+  into same-origin mail iframes (`dressFrame`) so the reader works again; the
+  follower hides while the pointer is over a frame and wakes on exit. Simple
+  mode removes it, removes the frame cursor and disables the cursor controls
+  live via `cmail:lite-changed`.
+- **Compose rebuilt:** the sheet is a bounded flex column (`max-height:
+  88dvh`, `min(640px, 100%)` wide, `92dvh` on phones), fields are compact
+  (32–43px tall, 16px on phones to stop iOS zoom), the From/To rows use real
+  wrappers so nothing overlaps, the body grows 130–300px, and the footer sits
+  above all menus (`z-index: 240`) with the Send button pinned on desktop,
+  tablet and 320–420px phones. The compose FAB is fixed above the tabbar/menus
+  (`z-index: 86`), not inside the list.
+- **Notifications settings opens again:** removed the undefined `bgRow`
+  reference in `notificationsPane()` that broke the daily digest card; the
+  `#/settings/notifications` deep link opens its tab and renders the Chrome
+  notification card, permission state and test button on phone and desktop.
+- **Faster panes, no collapse:** `generalPane()` fetches settings, overview
+  and storage in parallel; `securityPane()` fetches settings and devices in
+  parallel; the settings body reserves a skeleton on first paint and keeps
+  the old cards dimmed while the next tab loads instead of clearing to an
+  empty column.
+- **Top bar and UI finish:** the top bar keeps every control inside the pill
+  from 320 to 1280px in fa/en, the FAB no longer overlaps rows, and the
+  liquid-glass finish (focus rings, menu surfaces, chips, rounded sheets) was
+  polished on phone and desktop.
+
+### Field round 3 — phone rebuild, Gmail-style list, mouse-only pointer, sending fields, exact domain guide
+- **Phone rebuild (320px →):** the bottom navigation is now a floating glass
+  pill (max 520px, centered, 62px tall, 10px above the bottom safe area) with
+  a gliding active indicator, 44px+ targets and a compact landscape mode.
+  Views reserve the pill height, modals keep head/footer fixed and scroll only
+  their body, the mobile sidebar is a sliding drawer over the list, the FAB
+  and toasts clear the pill, `overflow-x: clip` stops sideways drift and
+  `touch-action: manipulation` removes double-tap zoom.
+- **Zero layout shift:** the filter bar paints its fixed-height shell before
+  data arrives, the slow-load strip floats over the list instead of pushing
+  rows, and the skeleton row shares the exact `--row-h` (84px phone, 82px
+  ≤360px, 58px desktop) with real rows. Measured CLS **0.051 → 0** with a
+  1-second delayed mail API at 390×844, skeleton and row both 84px at the
+  same top, list scrollTop unchanged across refresh.
+- **Mail list, Gmail-style:** circular colored avatars, bold unread sender +
+  subject with accent time, sender/date line, subject line and snippet line
+  on phones (one-line rows on desktop), star, attachment/note/folder flags,
+  smart dates (time today, Yesterday, short date, full year), filter chips
+  (All · Unread · Starred · Attachments with live counts), sort menu (Newest
+  · Oldest · Sender · Unread first, stored in `cmail_sort`), search box with
+  clear key, selection mode that swaps the avatar for a checkbox on phones,
+  sideways-scrolling bulk strip, and per-filter empty states with icons.
+- **Mouse-only pointer:** the follower starts only when a fine pointer with
+  hover is present **and** the first real mouse move arrives
+  (`pointerType === 'mouse'`); touch-only devices never get a cursor or a
+  follower. Every state has its own liquid-glass face: default, link (↗ with
+  halo ring), grab (dashed ring + ✥), text (glass caret replaces the dot),
+  busy (orbiting spinner + dashed ring), not-allowed (red dashed ring + ✕),
+  resize-x / resize-y / resize badges, press burst. Simple mode still retires
+  it; the Settings cursor card explains the mouse requirement and locks the
+  tiles on touch devices.
+- **Sending fields fixed:** the identity row is a two-column grid (collapsing
+  to one column on phones) with 46px fields (48px / 16px font on touch),
+  clear labels, required stars, helper text, inline errors, email keyboard /
+  autofill hints, a show/hide eye inside the API key field, validation of
+  every row on Save (a half-filled row is named, never silently dropped) and
+  a proper test-send grid with inline recipient validation.
+- **Add domain guide:** new shared `views/domguide.js` used by the Add-domain
+  modal, connect wizard, DNS guide and domain dossier. It explains what the
+  domain does, gives four Cloudflare steps with the dashboard link, lists the
+  exact four records (3 MX at @ with priorities 10/20/30, SPF TXT) each with
+  its own copy button, explains how to check, shows green/amber/red result
+  states with a fix list, lists five common mistakes, and the Add-domain
+  modal explains the domain, normalizes pasted URLs, previews mailboxes,
+  validates inline and disables Save until valid.
+- **Extras:** View Transitions API with a transform/opacity fallback (off in
+  Simple/reduced motion), press/hover micro-interactions, haptics on send,
+  delete and long-press select, composer resize grip (mouse only), system
+  font stack in Simple mode, and reduced-motion/Simple guards for every new
+  animation.
+
+### Field round 4 — steady top bar, drawer above errors, swipe actions, upload percent
+- **Top bar (root causes found by measurement):** the bar stayed hidden until
+  the network answered (visible at 2.8–4.7 s on LAN, only at 6.9 s with a
+  1.2 s API delay); `renderShell()` cleared and rebuilt the whole bar on every
+  route; the version chip printed “3.3” from “3.3.4”; the lock badge was
+  appended late; counters changed width; `:root { scrollbar-gutter: stable }`
+  narrowed the layout to 380 px on a 390 px phone. Fixed: boot paints the
+  shell from a saved `cmail_shell` hint on the first module frame and runs
+  `/api/auth/me` + `/api/setup/status` in parallel; `buildShell()` runs once
+  (only language/role change rebuilds) and `renderShell()` is sync-only; the
+  bar has one fixed `--pill-h` height, nowrap/ellipsis labels, fixed-width
+  version chip and tabular counters; empty badges hide with `visibility`, not
+  `display`; phone bar spans `calc(100% - 16px)` and the gutter hack is off
+  below 860 px; a dead session clears the hint.
+- **Drawer, z-order and clipping:** the drawer lives inside `#app`, whose
+  `z-index: 2` trapped it under banners (85), the FAB (86) and tabbar (70), so
+  a cron error painted over the open menu. `setDrawer(open)` now toggles
+  `.show-sidebar` + `body.has-drawer`; `body.has-drawer #app` lifts to 200
+  (toasts 190, dialogs stay 240) and the pill bar, tabbar, island, FAB, bell
+  and account menu fade out. Drawer is `min(340px, 88vw) × 100dvh` and closes
+  on scrim tap, folder pick, route change and inbox switch. Filter chips are
+  a 2×2 grid on phones (none cut at 320–414), the sort key moved from the
+  chips row into the inbox toolbar, and the toolbar counts ellipsis instead
+  of clipping. The list reserves 76 px under the last row for the FAB.
+- **Inbox, reader, compose:** rows are `contain: layout paint style` with a
+  fixed `--row-h`, swipe shells carry the stagger/flash, counters and times
+  use tabular digits, important gets a visible flag. The reader caps content
+  at 900/760 px with a sticky glass action pill and tighter phone padding
+  (blur off in Simple mode). The composer sends with one XHR; per-file
+  progress bars and percents come from real `upload.onprogress` byte offsets
+  across each attachment's `content_b64` span; the × key cancels the live
+  upload and removes that file; a failure marks the chip, shows Retry and
+  the send button stays disabled and reports the overall percent until the
+  upload ends. The server still owns sending — a provider 401 still ends in
+  the error state with Retry. **Round 4.1:** the busy send key showed the
+  spinning refresh icon next to the percent, so the number looked like it
+  was turning; the key now shows a still progress rail and a fixed-width
+  percent slot (tabular digits, no spinner, no rotate animation). The file
+  chip percent also sits in a fixed 36 px slot so it never shifts the bar.
+- **Swipe actions:** the row follows the finger (clamped, 64 px arm
+  threshold), the action icon + label show before release, it snaps back on
+  cancel or vertical scroll, a second row never moves while one is open, and
+  a fired swipe cannot fire twice. Delete keeps the 6 s undo toast and names
+  what happened; archive, read/unread, star, important and move-to-folder each
+  report their own toast. Settings → Appearance gains a Swipe card with two
+  pickers (archive, delete, read, unread, star, unstar, important, any
+  folder), a live preview, saved to `cmail_swipe_left/right` and applied at
+  once via `cmail:swipe-changed`. “Important” is stored on the device per
+  user (`cmail_important_<user.id>`) because the worker has no such column.
+- **Tests and numbers:** new `scripts/test-334-round4.mjs` — **60/60**
+  (drives the percent span mapping on real byte offsets); top bar at
+  320/360/390/414 × fa/en × light/dark × Simple: single transition from
+  hidden to one fixed rect `[8, 10, W−16, 48]` (bar visible at ~1.0–2.1 s
+  with a 1.2 s API delay, before: 6.9 s; no rect change after paint, before:
+  rebuilt/popped on every route); zero clipped chips at all widths; drawer
+  hit-tested at 390 RTL with an injected cron banner: earlier hit returned
+  the banner text, now returns the drawer; opening at x 50–390 (RTL) above
+  banner/ FAB; swipe mid-drag moved only row 1 (translateX −117 px, “حذف”
+  shown) and other rows stayed at rest.
+
 ### Tests and docs
 - new Node-only `scripts/test-334.mjs` exercises mode selection, automatic
 detection, persistence across reloads, idle/hidden pause, both-language
-strings, and the built bundle; `scripts/run-all-334.sh` runs the full cycle
+strings, and the built bundle; `scripts/test-334-ui.mjs` covers the top bar,
+layout-jump and bell fixes, `boot.js` in a VM, and the field-round-2 intro,
+cursors, compose, notifications, loading and FAB checks;
+`scripts/run-all-334.sh` runs the full cycle
 - README.md, README.fa.md, docs/USAGE.md and docs/USAGE.fa.md describe the
-new setting and the idle behaviour
+new setting, the intro, the cursor wardrobe, compose and the idle behaviour
 
-Tested: `tsc` clean, i18n parity **1123/1123**, security matrix **113/113**,
-v3.3.2 send-gate suite **21/21**, v3.3.3 suite **15/15**, new v3.3.4 suite
-**31/31**, bundle built with the 3.3.4 stamp. Real laptop GPU temperature
-was not measured in the headless VM.
+Tested: `tsc` clean, i18n parity **1266/1266**, security matrix **113/113**,
+v3.3.2 send-gate suite **21/21**, v3.3.3 suite **15/15**, v3.3.4 suite
+**31/31**, v3.3.4 UI suite **61/61**, v3.3.4 round 3 suite **54/54**, legacy
+v3.2.8 **28/28**, v3.2.9 **48/48**, v3.2.6 **22/22**, v3.2.5 **47/47**; bundle
+built with the 3.3.4 stamp and 52 embedded assets. Browser checks on the seeded
+demo (320×780, 360×780, 390×844, 820×900, 1280×900, fa/en): zero horizontal
+overflow and zero offending elements at every width; glass pill tabbar centered
+with 10px bottom gap and 44px+ tabs; row height 82px at 320/360, 84px at
+390/820, 58px at 1280; CLS **0** with a 1-second delayed mail API at 390×844
+(skeleton = row = 84px, same top, list scrollTop stable across refresh); touch
+emulation gives no `cur-fx-on`, no follower, 16px/48px sending fields, and a
+locked cursor card with the mouse-only note; `test-334-round3.mjs` adds 54
+static/bundle checks for these changes. Legacy v3.2.2/v3.2.3 suites still point
+at a hard-coded old seed path, and v3.2.0/v3.3.1 assert older version stamps.
+Real laptop GPU temperature and real phone hardware were not measured in the
+headless VM.
 
 ## 3.3.3 — 2026-12-15
 
