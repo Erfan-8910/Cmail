@@ -29,7 +29,7 @@
 //    buttons; the duplicate CSS is overridden and the targets are 36–40px.
 
 import { api, state, errText } from './api.js';
-import { t } from './i18n.js';
+import { t, lang } from './i18n.js';
 import { h, clear, icon, timeAgo, vibrate, toast, registerOverlayCloser } from './ui.js';
 import { notifyEnabled, notifyEvent } from './notify.js';
 
@@ -559,7 +559,7 @@ function describeEvent(ev) {
     }
     case 'temp_expired': {
       title = t('evTempExpired');
-      const boxes = Array.isArray(d.boxes) ? d.boxes.join('، ') : '';
+      const boxes = Array.isArray(d.boxes) ? d.boxes.join(lang === 'fa' ? '، ' : lang === 'zh' ? '、' : ', ') : '';
       sub = `${d.n ?? 0} · ${boxes}`.trim();
       jump = '#/addresses';
       break;

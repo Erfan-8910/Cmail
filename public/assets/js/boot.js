@@ -11,11 +11,12 @@
     var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
 
     // language + direction (same rule as i18n.js)
-    var lang = get('cmail_lang') || ((navigator.language || '').toLowerCase().indexOf('fa') === 0 ? 'fa' : 'en');
-    if (lang !== 'fa' && lang !== 'en') lang = 'en';
+    var nav = (navigator.language || '').toLowerCase();
+    var lang = get('cmail_lang') || (nav.indexOf('fa') === 0 ? 'fa' : nav.indexOf('zh') === 0 ? 'zh' : 'en');
+    if (lang !== 'fa' && lang !== 'en' && lang !== 'zh') lang = 'en';
     root.lang = lang;
     root.dir = lang === 'fa' ? 'rtl' : 'ltr';
-    document.title = lang === 'fa' ? 'Cmail — صندوق ایمیل شیشه‌ای شما' : 'Cmail — your liquid-glass inbox';
+    document.title = lang === 'fa' ? 'Cmail — صندوق ایمیل شیشه‌ای شما' : lang === 'zh' ? 'Cmail — 你的液态玻璃邮箱' : 'Cmail — your liquid-glass inbox';
 
     // Simple (lite) mode — same probes as perf.js
     var litePref = get('cmail_lite');

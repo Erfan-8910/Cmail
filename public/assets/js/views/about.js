@@ -4,7 +4,7 @@
 // one honest check, and an answer that either celebrates or escorts you
 // through the two-minute update. No more guessing which build is deployed.
 import { api, state } from '../api.js';
-import { t, lang } from '../i18n.js';
+import { t, lang, fmtNum } from '../i18n.js';
 import { h, clear, icon, vibrate } from '../ui.js';
 
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -27,7 +27,6 @@ function cmpVer(a, b) {
 // ---------- the update center ----------
 function updateCenter() {
   const VERSION = state.setup?.version || '3.2.0';
-  const FA = (n) => lang === 'fa' ? String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(n);
 
   const card = h('section', { class: 'upd glass' }, h('span', { class: 'upd__glow', 'aria-hidden': 'true' }));
   const head = h('div', { class: 'upd__head' },
@@ -38,7 +37,7 @@ function updateCenter() {
 
   const verPill = (label, value, cls = '') => h('div', { class: `upd__pill ${cls}` },
     h('span', { class: 'upd__pill-k' }, label),
-    h('b', { class: 'upd__pill-v' }, FA(value)));
+    h('b', { class: 'upd__pill-v' }, fmtNum(value)));
   const row = h('div', { class: 'upd__row' });
   const checkBtn = h('button', { class: 'btn btn--primary upd__btn' }, icon('refresh'), t('updCheckBtn'));
 
@@ -157,7 +156,6 @@ function updateCenter() {
 
 export function renderAbout(root) {
   const app = root;
-  const FA = (n) => lang === 'fa' ? String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(n);
   const VERSION = state.setup?.version || '3.2.0';
 
   // ---------- hero ----------
@@ -213,15 +211,15 @@ export function renderAbout(root) {
 
   // ---------- stats strip (count-up, RTL-safe) ----------
   const stats = h('section', { class: 'ab-stats' },
-    stat(icon('user'), 2, lang === 'fa' ? 'حالت حساب' : 'account modes'),
-    stat(icon('globe'), '∞', lang === 'fa' ? 'دامنه' : 'domains'),
-    stat(icon('shield'), 6, lang === 'fa' ? 'رقم برای هر کد' : 'digit codes'),
-    stat(icon('lock'), 'AES-GCM', lang === 'fa' ? 'رمزنگاری در حال استراحت' : 'encryption at rest'),
+    stat(icon('user'), 2, t('aboutStatModes')),
+    stat(icon('globe'), '∞', t('aboutStatDomains')),
+    stat(icon('shield'), 6, t('aboutStatDigitCodes')),
+    stat(icon('lock'), 'AES-GCM', t('aboutStatEncryption')),
   );
   function stat(icn, v, l) {
     const num = typeof v === 'number';
     const b = num
-      ? h('b', { class: 'ab-stat__v', dataset: { count: String(v) } }, FA(Math.round(v * 0.6)))
+      ? h('b', { class: 'ab-stat__v', dataset: { count: String(v) } }, fmtNum(Math.round(v * 0.6)))
       : h('b', { class: 'ab-stat__v ab-stat__v--txt' }, v);
     return h('div', { class: 'ab-stat glass' },
       h('span', { class: 'ab-stat__icn' }, icn),
@@ -249,7 +247,7 @@ export function renderAbout(root) {
       )),
   );
 
-  const made = h('p', { class: 'ab-made' }, t('madeBy'), h('span', { class: 'ab-made__heart', 'aria-label': 'heart' }, icon('heart')), t('madeByTail'), h('span', { class: 'version-pill' }, `Cmail v${VERSION} · ${FA(new Date().getFullYear())}`));
+  const made = h('p', { class: 'ab-made' }, t('madeBy'), h('span', { class: 'ab-made__heart', 'aria-label': 'heart' }, icon('heart')), t('madeByTail'), h('span', { class: 'version-pill' }, `Cmail v${VERSION} · ${fmtNum(new Date().getFullYear())}`));
 
   app.append(
     h('div', { class: 'page-head' },
@@ -271,8 +269,7 @@ export function renderAbout(root) {
 function animateCounters(scope) {
   const els = scope.querySelectorAll?.('.ab-stat__v[data-count]');
   if (!els?.length) return;
-  const fa = lang === 'fa';
-  const fmt = (v) => fa ? String(v).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(v);
+  const fmt = (v) => fmtNum(v);
   if (reducedMotion) {
     els.forEach((el) => { el.textContent = fmt(el.dataset.count); });
     return;

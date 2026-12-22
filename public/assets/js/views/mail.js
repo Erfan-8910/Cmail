@@ -3,7 +3,7 @@
 // Opening an email navigates to its own page (#/mail/m/:id) — never a popup.
 // HTML emails are sanitized and rendered in a height-adaptive sandboxed frame.
 import { api, state, errText } from '../api.js';
-import { t, lang } from '../i18n.js';
+import { t, lang, fmtNum, locale } from '../i18n.js';
 import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo, esc, avatarColor, fmtBytes, fmtCountdown, fmtDate, vibrate, glyphTile, lockBadge, shareFrozen, shareUnfrozen, dropdown } from '../ui.js';
 import { entryModal, tempGuard, tempAuthorized, grantTempAuth } from './vault.js';
 import { invalidateAccounts, reroute } from '../app.js';
@@ -1378,7 +1378,7 @@ function skelRow(i) {
 // full date before that — cached Intl formatters, one call per row
 const _timeFmt = {};
 function fmtSmart(ts, opts) {
-  const loc = lang === 'fa' ? 'fa-IR' : 'en-GB';
+  const loc = locale();
   const key = `${loc}|${JSON.stringify(opts)}`;
   try { return (_timeFmt[key] ||= new Intl.DateTimeFormat(loc, opts)).format(new Date(ts)); } catch { return ''; }
 }
@@ -1494,7 +1494,7 @@ function emailRow(em) {
       who.slice(0, 1).toUpperCase()),
     h('span', { class: 'email-row__from', title: outgoing ? `${t('detailsTo')} ${who}` : (em.from_addr || who) }, outgoing ? `${t('detailsTo')} ${who}` : who),
     h('span', { class: 'email-row__mid' },
-      h('span', { class: 'email-row__subj' }, em.subject || '(no subject)'),
+      h('span', { class: 'email-row__subj' }, em.subject || t('noSubject')),
       em.preview ? h('span', { class: 'email-row__sep' }, '—') : '',
       em.preview ? h('span', { class: 'email-row__prev' }, em.preview) : ''),
     h('span', { class: 'email-row__end' },
@@ -1953,7 +1953,7 @@ document.addEventListener('keydown', (e) => {
 // swipe both file the letter there. The folder is found by any of its
 // names, so switching language never creates a second Archive.
 async function archiveMail(em, quiet = false) {
-  const names = [t('archiveFolder'), 'Archive', 'آرشیو'];
+  const names = [t('archiveFolder'), 'Archive', 'آرشیو', '归档'];
   let f = folders.find((x) => names.includes(x.name));
   if (!f) {
     try {
@@ -2183,11 +2183,11 @@ async function drawReader(wrap, r) {
     h('span', { class: 'avatar', style: { background: avatarColor(em.from_addr), width: '38px', height: '38px', borderRadius: '12px' } }, (em.from_name || em.from_addr).slice(0, 1).toUpperCase()),
     h('div', { class: 'grow' },
       h('div', { style: { fontWeight: 700, fontSize: '13px' } }, em.from_name ? `${em.from_name} · ${em.from_addr}` : em.from_addr),
-      h('div', { class: 'small muted' }, `${t('to')} ${em.to_addr} — ${new Date(em.received_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-GB')}`)),
+      h('div', { class: 'small muted' }, `${t('to')} ${em.to_addr} — ${new Date(em.received_at).toLocaleString(locale())}`)),
     actions);
 
   card.append(h('div', { class: 'viewer__head' },
-    h('h2', { class: 'viewer__subj reader__subj' }, em.subject || '(no subject)'),
+    h('h2', { class: 'viewer__subj reader__subj' }, em.subject || t('noSubject')),
     meta));
 
   // attachments (above body, mail-client style) — v3.2.2: the full studio.
@@ -2331,7 +2331,7 @@ function buildMailx(r, em) {
   const outgoing = em.direction === 'out';
   addRow(t('detailsFrom'), outgoing ? em.from_addr : (em.from_name ? `${em.from_name} — ${em.from_addr}` : em.from_addr));
   addRow(t('detailsTo'), em.to_addr);
-  addRow(t('detailsDate'), new Date(em.received_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-GB'));
+  addRow(t('detailsDate'), new Date(em.received_at).toLocaleString(locale()));
   addRow(t('detailsSize'), fmtBytes(em.size ?? 0), false);
   if (outgoing && em.provider) addRow(t('detailsVia'), em.provider);
 
@@ -2407,7 +2407,7 @@ function buildAttArea(atts) {
 
   const head = h('div', { class: 'atts__head' },
     icon('paperclip'),
-    h('b', {}, `${t('attachTitle')} · ${lang === 'fa' ? String(atts.length).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : atts.length}`));
+    h('b', {}, `${t('attachTitle')} · ${fmtNum(atts.length)}`));
 
   const grid = h('div', { class: 'atts__grid' });
   const imageIdx = (a) => images.indexOf(a);
@@ -2861,7 +2861,7 @@ function faClock(sec) {
   sec = Math.max(0, Math.floor(sec));
   const m = Math.floor(sec / 60), s = sec % 60;
   const raw = `${m}:${String(s).padStart(2, '0')}`;
-  return lang === 'fa' ? raw.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : raw;
+  return fmtNum(raw);
 }
 
 async function openFileViewer(a, kind) {
@@ -3033,7 +3033,7 @@ export async function openCompose(prefill = {}) {
     // the text, prefixed line by line, ready under the cursor
     const q = String(prefill.quote.text ?? '');
     if (q.trim()) {
-      const head = `${t('quoteHead')} ${prefill.quote.from} (${new Date(prefill.quote.date ?? Date.now()).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-GB')}):`;
+      const head = `${t('quoteHead')} ${prefill.quote.from} (${new Date(prefill.quote.date ?? Date.now()).toLocaleString(locale())}):`;
       body.value = `\n\n${head}\n${q.split('\n').map((l) => `> ${l}`).join('\n')}`;
     }
   }
@@ -3366,7 +3366,7 @@ export async function openCompose(prefill = {}) {
       localStorage.removeItem(DRAFT_KEY);
       vibrate([10, 40, 10, 40, 18]);
       island.sent(r.id ?? '', toVal);
-      if (atts.length) toast(t('attachSent').replace('{n}', lang === 'fa' ? String(atts.length).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(atts.length)), 'ok', 2600);
+      if (atts.length) toast(t('attachSent').replace('{n}', fmtNum(atts.length)), 'ok', 2600);
       m.close();
       // the sent mail joins the account immediately — the list tells the truth
       window.dispatchEvent(new CustomEvent('cmail:refresh-mail'));

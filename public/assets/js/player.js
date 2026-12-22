@@ -20,7 +20,7 @@
 //    no display:none wars, the icon always matches the sound;
 //  · object URLs are revoked the moment they stop being the current track;
 //  · the media session (lock screen / hardware keys) is kept in step.
-import { t } from './i18n.js';
+import { t, locale } from './i18n.js';
 import { h, clear, icon, vibrate, toast } from './ui.js';
 import { download } from './dl.js';
 
@@ -428,7 +428,7 @@ export function playTrack(opts) {
       if (sEl) sEl.textContent = m.subject || t('notifNoSubject');
       if (fEl) fEl.textContent = m.from || '';
       if (dEl) dEl.textContent = m.date
-        ? new Date(m.date).toLocaleString(document.documentElement.lang === 'fa' ? 'fa-IR' : 'en-GB')
+        ? new Date(m.date).toLocaleString(locale())
         : '';
     }
   }

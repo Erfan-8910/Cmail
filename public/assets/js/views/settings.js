@@ -1,6 +1,6 @@
 // Cmail — settings view (appearance, notifications, security, share, admin: health/general/sending/users)
 import { api, state, errText } from '../api.js';
-import { t, lang, setLang } from '../i18n.js';
+import { t, lang, setLang, fmtNum } from '../i18n.js';
 import { h, clear, icon, toast, modal, confirmBox, copyText, fmtBytes, fmtDate, timeAgo, vibrate } from '../ui.js';
 import { setTheme, setAccent, updateLockBadge, refreshLockBadge } from '../app.js';
 import { invalidatePrintLogo } from '../print.js';
@@ -10,6 +10,7 @@ import { notifySupported, permissionState, notifyEnabled, requestEnable, disable
 import { CURSORS, CURSOR_SIZES, currentCursor, applyCursor, currentCursorSize, applyCursorSize, cursorPreview, HAS_DESIGN, mouseCapable } from '../cursors.js';
 import { isLite, litePreference, setLite } from '../perf.js';
 import { showIntro } from '../intro.js';
+import { languageCards } from '../langcards.js';
 
 // the active settings tab survives re-renders (mood switching redraws the pane)
 let settingsTab = '';
@@ -96,6 +97,7 @@ export async function renderSettings(root, arg) {
       setTheme('dark');
       setAccent('green');
       setLite(false);
+      window.dispatchEvent(new CustomEvent('cmail:appearance-sync'));
       toast(t('stResetDone'), 'ok', 1600);
       vibrate(6);
     }, true);
@@ -173,31 +175,46 @@ async function appearancePane() {
   // v3.3.4 — display mode: full liquid glass or Simple (lite) for weak
   // systems. Choosing Simple also lands on Daylight; the theme chips below
   // still let the user pick Day or Dark inside Simple mode.
+  // one change repaints in place: no pane rebuild, no scroll jump
+  function syncAppearance() {
+    const lite = isLite();
+    const dark = document.documentElement.dataset.theme === 'dark';
+    modeFullBtn.classList.toggle('is-on', !lite); modeFullBtn.setAttribute('aria-pressed', String(!lite));
+    modeSimpleBtn.classList.toggle('is-on', lite); modeSimpleBtn.setAttribute('aria-pressed', String(lite));
+    themeDarkBtn.classList.toggle('is-on', dark); themeLightBtn.classList.toggle('is-on', !dark);
+  }
+  const syncEvt = () => { if (!pane.isConnected) { window.removeEventListener('cmail:appearance-sync', syncEvt); return; } syncAppearance(); };
+  window.addEventListener('cmail:appearance-sync', syncEvt);
+
+  function applyLanguage(next) {
+    if (next === lang) return;
+    setLang(next);
+    vibrate(8);
+    toast(t('langApplied'), 'ok', 1400);
+    window.dispatchEvent(new CustomEvent('cmail:rerender', { detail: { keepScroll: true } }));
+  }
+
+  const modeFullBtn = h('button', { class: 'chip chip--iconed', 'aria-pressed': 'true', onclick: () => { setLite(false); vibrate(5); syncAppearance(); } }, icon('spark'), t('liteFull'));
+  const modeSimpleBtn = h('button', { class: 'chip chip--iconed', 'aria-pressed': 'false', onclick: () => { setLite(true); setTheme('light'); toast(t('liteOnToast'), 'ok', 1800); vibrate(5); syncAppearance(); } }, icon('leaf'), t('liteSimple'));
   const modeRow = h('div', { class: 'set-row set-row--tight' },
     h('div', {}, h('div', { class: 'set-row__t' }, t('liteModeT')), h('div', { class: 'set-row__d' }, t('liteModeD'))),
-    h('div', { class: 'row' },
-      h('button', { class: `chip chip--iconed ${!isLite() ? 'is-on' : ''}`, 'aria-pressed': String(!isLite()), onclick: () => { setLite(false); vibrate(5); redraw(); } }, icon('spark'), t('liteFull')),
-      h('button', { class: `chip chip--iconed ${isLite() ? 'is-on' : ''}`, 'aria-pressed': String(isLite()), onclick: () => { setLite(true); setTheme('light'); toast(t('liteOnToast'), 'ok', 1800); vibrate(5); redraw(); } }, icon('leaf'), t('liteSimple'))));
+    h('div', { class: 'row' }, modeFullBtn, modeSimpleBtn));
   const modeAutoNote = litePreference() === 'auto' && isLite()
     ? h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, t('liteAutoNote'))
     : null;
 
   // theme — the whole panel follows, saved on the spot
+  const themeDarkBtn = h('button', { class: 'chip chip--iconed', onclick: () => { setTheme('dark'); syncAppearance(); } }, icon('moon'), t('dark'));
+  const themeLightBtn = h('button', { class: 'chip chip--iconed', onclick: () => { setTheme('light'); syncAppearance(); } }, icon('sun'), t('light'));
   const themeRow = h('div', { class: 'set-row set-row--tight' },
     h('div', {}, h('div', { class: 'set-row__t' }, t('lookThemeT')), h('div', { class: 'set-row__d' }, t('lookThemeD'))),
-    h('div', { class: 'row' },
-      h('button', { class: `chip chip--iconed ${document.documentElement.dataset.theme === 'dark' ? 'is-on' : ''}`, onclick: () => { setTheme('dark'); redraw(); } }, icon('moon'), t('dark')),
-      h('button', { class: `chip chip--iconed ${document.documentElement.dataset.theme === 'light' ? 'is-on' : ''}`, onclick: () => { setTheme('light'); redraw(); } }, icon('sun'), t('light'))));
+    h('div', { class: 'row' }, themeDarkBtn, themeLightBtn));
 
-  // language — one pick repaints every word
-  const langRow = h('div', { class: 'set-row set-row--tight' },
+  // language — pretty cards; a pick applies at once and keeps the scroll
+  const langRow = h('div', { class: 'set-row set-row--tight set-row--stack' },
     h('div', {}, h('div', { class: 'set-row__t' }, t('lookLangT')), h('div', { class: 'set-row__d' }, t('lookLangD'))),
-    h('div', { class: 'row' },
-      h('button', { class: `chip ${lang === 'fa' ? 'is-on' : ''}`, onclick: () => { setLang('fa'); location.reload(); } }, t('persian')),
-      h('button', { class: `chip ${lang === 'en' ? 'is-on' : ''}`, onclick: () => { setLang('en'); location.reload(); } }, t('english')),
-      h('button', { class: `chip ${lang === 'zh' ? 'is-on' : ''}`, onclick: () => { setLang('zh'); location.reload(); } }, t('chinese'))));
-
-  function redraw() { appearancePane().then((p) => { pane.replaceWith(p); }); }
+    languageCards({ current: lang, onPick: applyLanguage }));
+  syncAppearance();
 
   pane.append(
     h('div', { class: 'glass card set-card' },
@@ -554,6 +571,8 @@ function paletteCard() {
   // the accent repaints the room live through CSS variables — no full
   // re-render needed, just move the selection ring (rapid clicks stay safe)
   const cards = grid.querySelectorAll('.palette-card');
+  const syncPal = () => { if (!grid.isConnected) { window.removeEventListener('cmail:appearance-sync', syncPal); return; } const cur2 = document.documentElement.dataset.accent || 'green'; palettes.forEach((p, i) => cards[i].classList.toggle('is-on', p.key === cur2)); };
+  window.addEventListener('cmail:appearance-sync', syncPal);
   palettes.forEach((p, i) => {
     cards[i].onclick = () => { setAccent(p.key); cards.forEach((c) => c.classList.remove('is-on')); cards[i].classList.add('is-on'); vibrate(5); };
   });
@@ -764,14 +783,14 @@ async function devicesCard() {
   // the friendliest name a user-agent can give up
   function deviceInfo(ua) {
     const s = String(ua ?? '');
-    let icn = 'monitor', name = lang === 'fa' ? 'دستگاه ناشناس' : 'Unknown device';
+    let icn = 'monitor', name = t('devUnknown');
     if (/iphone/i.test(s)) { icn = 'phone'; name = 'iPhone'; }
     else if (/ipad/i.test(s)) { icn = 'phone'; name = 'iPad'; }
     else if (/android/i.test(s)) { icn = 'phone'; name = 'Android'; }
     else if (/windows/i.test(s)) { icn = 'monitor'; name = 'Windows'; }
     else if (/mac os x|macintosh/i.test(s)) { icn = 'monitor'; name = 'macOS'; }
     else if (/linux/i.test(s)) { icn = 'monitor'; name = 'Linux'; }
-    let browser = lang === 'fa' ? 'مرورگر' : 'Browser';
+    let browser = t('devBrowser');
     if (/edg\//i.test(s)) browser = 'Edge';
     else if (/chrome|crios/i.test(s)) browser = 'Chrome';
     else if (/firefox|fxios/i.test(s)) browser = 'Firefox';
@@ -903,10 +922,10 @@ function storageRing(pct, state) {
   const lbl = document.createElementNS(svgNS, 'text');
   lbl.setAttribute('x', '36'); lbl.setAttribute('y', '40'); lbl.setAttribute('text-anchor', 'middle');
   lbl.setAttribute('font-size', '14'); lbl.setAttribute('font-weight', '700'); lbl.setAttribute('fill', 'currentColor');
-  lbl.textContent = `${lang === 'fa' ? String(Math.round(pct)).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : Math.round(pct)}٪`.replace('٪', lang === 'fa' ? '٪' : '%');
+  lbl.textContent = `${fmtNum(Math.round(pct))}${lang === 'fa' ? '٪' : '%'}`;
   svg.append(lbl);
   // v3.2.3 — the number in the middle counts up with the ring
-  countUp(lbl, 0, Math.round(pct), 1000, (v) => `${lang === 'fa' ? String(Math.round(v)).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : Math.round(v)}${lang === 'fa' ? '٪' : '%'}`);
+  countUp(lbl, 0, Math.round(pct), 1000, (v) => `${fmtNum(Math.round(v))}${lang === 'fa' ? '٪' : '%'}`);
   return svg;
 }
 
@@ -927,7 +946,6 @@ function countUp(el, from, to, ms, fmt) {
 async function storageCard() {
   let st;
   try { st = (await api.get('/api/storage')).storage; } catch { return null; }
-  const faNum = (s) => lang === 'fa' ? String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(s);
 
   const state = st.full ? 'full' : st.low ? 'low' : 'ok';
   const card = h('div', { class: `glass card st-card st-card--${state}` });
@@ -955,8 +973,8 @@ async function storageCard() {
       h('div', { class: 'st-gauge__n' }, usedB, h('span', { class: 'muted' }, ` ${t('storageOf')} ${quota}`)),
       h('div', { class: 'small muted' }, t('storageD1Note')),
       h('div', { class: 'st-gauge__meta' },
-        h('span', {}, `${faNum(st.emails)} ${t('navMail')}`),
-        h('span', {}, `${faNum(st.stored_attachments)} ${t('attachTitle')}`))));
+        h('span', {}, `${fmtNum(st.emails)} ${t('navMail')}`),
+        h('span', {}, `${fmtNum(st.stored_attachments)} ${t('attachTitle')}`))));
 
   // ----- the segmented bar: every kind in its own color, growing from zero -----
   const kinds = st.kinds ?? [];
@@ -979,10 +997,10 @@ async function storageCard() {
       rows.append(h('div', { class: 'st-kind' },
         h('span', { class: `st-kind__icn ${meta.cls}` }, icon(meta.icn)),
         h('b', {}, t('stKind_' + k.kind)),
-        h('span', { class: 'small muted' }, `${faNum(k.count)} ×`),
+        h('span', { class: 'small muted' }, `${fmtNum(k.count)} ×`),
         h('span', { style: { flex: '1' } }),
         h('b', { class: 'mono' }, fmtBytes(k.bytes)),
-        h('span', { class: 'small muted mono st-kind__pct' }, `${faNum(st.used_bytes ? Math.round((k.bytes / st.used_bytes) * 100) : 0)}%`),
+        h('span', { class: 'small muted mono st-kind__pct' }, `${fmtNum(st.used_bytes ? Math.round((k.bytes / st.used_bytes) * 100) : 0)}%`),
         h('span', { class: 'st-kind__mini' }, h('i', { class: meta.cls, style: { '--w': `${share}%` } }))));
     }
     card.append(rows);
@@ -1008,7 +1026,7 @@ async function storageCard() {
     cleanBtn.classList.add('is-busy');
     try {
       const r = await api.post('/api/storage/clean');
-      toast(r.deleted > 0 ? t('storageCleaned').replace('{n}', faNum(r.deleted)).replace('{s}', fmtBytes(r.freed)) : t('storageCleanNone'), 'ok', 3000);
+      toast(r.deleted > 0 ? t('storageCleaned').replace('{n}', fmtNum(r.deleted)).replace('{s}', fmtBytes(r.freed)) : t('storageCleanNone'), 'ok', 3000);
       const fresh = await storageCard();
       if (fresh) card.replaceWith(fresh);
     } catch (e) { toast(errText(e), 'err'); cleanBtn.disabled = false; cleanBtn.classList.remove('is-busy'); }
@@ -1026,7 +1044,7 @@ async function storageCard() {
   // ----- last auto-clean memory -----
   if (st.last_cleanup?.at) {
     card.append(h('div', { class: 'small muted st-last' }, icon('clock'),
-      ' ', t('storageLastClean').replace('{n}', faNum(st.last_cleanup.deleted)).replace('{s}', fmtBytes(st.last_cleanup.freed)).replace('{w}', timeAgo(st.last_cleanup.at, t))));
+      ' ', t('storageLastClean').replace('{n}', fmtNum(st.last_cleanup.deleted)).replace('{s}', fmtBytes(st.last_cleanup.freed)).replace('{w}', timeAgo(st.last_cleanup.at, t))));
   }
 
   // ----- the biggest letters — the honest way to take out the trash -----
@@ -1424,9 +1442,7 @@ async function sendingPane() {
   return h('div', { class: 'glass card' },
     h('h3', { style: { margin: '0 0 10px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, t('sending'), stateChip),
     h('p', { class: 'small muted', style: { marginTop: 0 } },
-      lang === 'fa'
-        ? 'هر سرویس ارسال = یک فرستنده + یک کلید API. فقط صندوق‌هایی روی دامنه‌ی همین فرستنده‌ها می‌توانند ایمیل بفرستند — همان چیزی که سرویس‌های ارسال خودشان هم لازم دارند. با «بررسی API» با چشم خودت ببین کلید معتبر است و فرستنده واقعاً در سرویس ثبت شده؛ پیش از ذخیره هم می‌توانی بررسی کنی.'
-        : 'Each sending service = one sender email + one API key. Only mailboxes on the sender\u2019s domain may send — the same rule the providers enforce themselves. Use «Check API» to see, with your own eyes, that the key works and the sender is really registered there; you can check before saving too.'),
+      t('sendServiceIntro')),
     guide,
     listWrap,
     addCard,

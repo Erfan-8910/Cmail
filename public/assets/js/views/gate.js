@@ -1,7 +1,7 @@
 // Cmail — setup gate: nothing opens until every prerequisite is connected.
 // Shows live status, a progress ring, and a complete fix-guide for each missing piece.
 import { api, state, errText } from '../api.js';
-import { t, lang, setLang, nextLang } from '../i18n.js';
+import { t, lang, setLang, nextLang, fmtNum } from '../i18n.js';
 import { h, clear, icon, toast, confirmBox, copyText, vibrate } from '../ui.js';
 import { setTheme } from '../app.js';
 import { openDomainWizard } from './domwiz.js';
@@ -132,7 +132,7 @@ export async function renderGate(root) {
       grid.append(h('div', { class: `d1__row ${tb.exists ? 'is-ok' : 'is-miss'}` },
         h('span', { class: 'd1__icn' }, icon(tb.exists ? 'check' : 'plus')),
         h('code', { class: 'd1__name' }, tb.name),
-        h('span', { class: 'd1__rows' }, tb.exists ? `${lang === 'fa' ? toFa(tb.rows ?? 0) : (tb.rows ?? 0)} ${t('d1Rows')}` : t('d1MissingShort')),
+        h('span', { class: 'd1__rows' }, tb.exists ? `${fmtNum(tb.rows ?? 0)} ${t('d1Rows')}` : t('d1MissingShort')),
         !tb.exists ? h('button', {
           class: 'btn btn--sm d1__add', title: t('d1CreateOne'), 'aria-label': t('d1CreateOne'),
           onclick: async (e) => {
@@ -442,13 +442,13 @@ export async function renderGate(root) {
     const req = checks.filter((x) => !x.optional);
     const okN = req.filter((x) => x.ok).length;
     const total = Math.max(req.length, 1);
-    ring.set(okN / total, `${lang === 'fa' ? toFa(okN) : okN}`);
+    ring.set(okN / total, `${fmtNum(okN)}`);
     const allOk = state.setup?.ready ?? okN === total;
 
     const top = h('div', { class: 'gate__top' },
       ring.el,
       h('div', { class: 'gate__top-txt' },
-        h('h2', {}, allOk ? t('gateAllOk') : `${lang === 'fa' ? toFa(okN) : okN} ${t('gateOf')} ${lang === 'fa' ? toFa(total) : total} ${lang === 'fa' ? 'اتصال برقرار است' : 'connections up'}`),
+        h('h2', {}, allOk ? t('gateAllOk') : `${fmtNum(okN)} ${t('gateOf')} ${fmtNum(total)} ${t('gateConnectionsUp')}`),
         h('p', {}, allOk ? t('gateAllOkSub') : (state.user ? t('gateHintFix') : t('gateAdminNote'))),
         h('div', { class: 'row', style: { gap: '8px', marginTop: '10px' } }, reBtn, ...(allOk && !stay ? [stayBtn] : []), autoLbl)));
     card.append(top, checksBox);
@@ -473,7 +473,7 @@ export async function renderGate(root) {
         const tick = () => {
           if (!card.isConnected) { clearInterval(leaveT); return; }
           if (location.hash.includes('stay')) { clearInterval(leaveT); autoLbl.textContent = ''; return; }
-          autoLbl.textContent = t('gateLeavingIn').replace('{n}', lang === 'fa' ? toFa(Math.max(left, 0)) : String(Math.max(left, 0)));
+          autoLbl.textContent = t('gateLeavingIn').replace('{n}', fmtNum(Math.max(left, 0)));
           if (left <= 0) { clearInterval(leaveT); location.hash = state.user ? '#/mail' : '#/login'; return; }
           left -= 1;
         };
@@ -564,8 +564,8 @@ export async function renderGate(root) {
     if (state.setup?.ready) { autoLbl.textContent = ''; return; }
     count -= 1;
     autoLbl.textContent = offline
-      ? t('gateReconnectIn').replace('{n}', `${lang === 'fa' ? toFa(Math.max(count, 0)) : Math.max(count, 0)}${t('gateSeconds')}`)
-      : `${t('gateAutoIn')} ${lang === 'fa' ? toFa(Math.max(count, 0)) : Math.max(count, 0)}${t('gateSeconds')}`;
+      ? t('gateReconnectIn').replace('{n}', `${fmtNum(Math.max(count, 0))}${t('gateSeconds')}`)
+      : `${t('gateAutoIn')} ${fmtNum(Math.max(count, 0))}${t('gateSeconds')}`;
     if (count <= 0) {
       count = RECHECK_EVERY;
       try {

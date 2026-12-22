@@ -752,6 +752,22 @@ One Worker serves the UI, the API, the incoming-mail handler and the hourly clea
 
 **Built to survive a bad day** — the incoming-mail handler degrades gracefully on older databases instead of bouncing your mail, every crash turns into a bilingual guide page instead of a raw error, and the health panel knows the difference between "nothing is wrong" and "here is exactly what to press".
 
+## Contributors
+
+Thanks to everyone who makes Cmail better. The picture below is generated live from the repository's commit history, so a new contributor appears on their own — nothing to edit here.
+
+<div align="center">
+
+<a href="https://github.com/Erfan-8910/Cmail/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Erfan-8910/Cmail" alt="Cmail contributors" />
+</a>
+
+<sub>Contributors image by <a href="https://contrib.rocks">contrib.rocks</a>.</sub>
+
+</div>
+
+**Simplified Chinese (简体中文)** — thank you to [**iamoio**](https://github.com/iamoio) for the complete zh dictionary, first-class Chinese formatting and direction, and the three-language cards.
+
 ## License
 
 GPL-3.0 © [Erfan-8910](https://github.com/Erfan-8910) — Cmail is free software under the [GNU General Public License v3](LICENSE): use it, study it, change it, share it.

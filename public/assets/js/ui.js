@@ -1,5 +1,5 @@
 // Cmail — UI helpers: dom builder, icons, toasts, modals, menus, copy
-import { t } from './i18n.js';
+import { t, locale } from './i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SVG_TAGS = new Set(['svg', 'circle', 'rect', 'path', 'line', 'text', 'g', 'defs', 'ellipse', 'polygon', 'polyline']);
@@ -545,7 +545,7 @@ export function timeAgo(ts, t) {
 }
 
 export function fmtDate(ts) {
-  return new Date(ts).toLocaleString(document.documentElement.lang === 'fa' ? 'fa-IR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(ts).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function fmtBytes(n) {

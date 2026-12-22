@@ -4,6 +4,33 @@ Every release of Cmail, newest first. The human stories live in
 [README.md](README.md#whats-new-in-334) and [README.fa.md](README.fa.md);
 this file is the ledger.
 
+## 3.3.4 — Simplified Chinese (简体中文) round — 2026-12-22
+
+**中文 is now a first-class language, next to فارسی and English.**
+
+### PR #3 from iamoio — audited, then merged
+- audited commit by commit against the branch head (8 commits, 9 files, +5060 −77; all commits authored by iamoio, linear and signed): no new URL, network call, eval, obfuscation, redirect or auth change, dependency, schema or credential change, and the Worker code is byte-identical outside the embedded asset table
+- merged with `--no-ff` so iamoio's commits stay in the history; the fork's generated `worker.js` / `assets.ts` were rebuilt from the merged source instead of shipped as-is (the fork bundle carried a few localization-only edits that were not in its source)
+
+### Simplified Chinese complete
+- dictionary: **1345 keys in each of fa / en / zh**, same key order, same placeholders, no English fallback; `cmdkLang` names all three languages (English · فارسی · 中文)
+- first class everywhere: `html lang="zh" dir="ltr"`, Chinese date/time locale, `fmtNum`, Chinese list separator and font stack (PingFang SC · Hiragino Sans GB · Microsoft YaHei · Noto Sans SC), archive folder name, keyboard shortcuts, help guide, DNS/domain guide, gate, toasts, errors, empty states and command palette
+- hard-coded fa/en copy in Help, Domains and the DNS wizard now reads from the dictionary
+
+### Language cards — Settings → Appearance and the intro
+- three cards (English · فارسی · 简体中文): native name, native sample line, direction note (RTL for فارسی, LTR for the others), selected ring + tick + “Current”; a tap applies at once, without reload and without a scroll jump; styled for dark, light and Simple mode, phone and desktop
+
+### Faster Settings
+- one change no longer rebuilds the appearance pane: mode, theme, accent, pointer and reset update their own selection in place
+- a language switch re-renders in place and keeps the scroll position; labels, hints, options, confirms and toasts read from the dictionary in all three languages
+
+### Contributors
+- both READMEs (English and فارسی, each keeping its own images) now show a Contributors section rendered live from the repository by contrib.rocks, so a new contributor appears with no manual edit, and thank iamoio for the Simplified Chinese translation
+
+### Checks
+- `scripts/check-i18n.mjs` checks all three dictionaries: missing keys, extra keys, empty values and placeholder mismatches fail the run
+- new `scripts/test-334-zh.mjs` covers the dictionary, zh formatting/direction, language cards, in-place Settings, READMEs and the built worker
+
 ## 3.3.4 — 2026-12-20
 
 **Simple mode for weak systems, and a room that rests when you do.** A field

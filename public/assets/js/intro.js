@@ -8,6 +8,9 @@ import { t, lang, setLang } from './i18n.js';
 import { h, clear, icon } from './ui.js';
 import { CURSORS, CURSOR_SIZES, currentCursor, applyCursor, currentCursorSize, applyCursorSize, cursorPreview, HAS_DESIGN } from './cursors.js';
 import { isLite, setLite } from './perf.js';
+import { languageCards } from './langcards.js';
+
+const langName = () => t(lang === 'fa' ? 'persian' : lang === 'zh' ? 'chinese' : 'english');
 
 const DONE_KEY = 'cmail_intro_done';
 const STEPS = 3;
@@ -136,7 +139,7 @@ export function showIntro({ replay = false } = {}) {
       bar, h('div', { class: 'intro-mock__body' }, side, main));
 
     const chips = h('div', { class: 'intro-preview__chips' },
-      h('span', { class: 'intro-prev-chip' }, icon('globe'), lang === 'fa' ? t('persian') : t('english')),
+      h('span', { class: 'intro-prev-chip' }, icon('globe'), langName()),
       h('span', { class: 'intro-prev-chip' }, icon(theme === 'dark' ? 'moon' : 'sun'), theme === 'dark' ? t('dark') : t('light')),
       h('span', { class: 'intro-prev-chip' }, icon(lite ? 'leaf' : 'spark'), mode),
       h('span', { class: 'intro-prev-chip' },
@@ -193,9 +196,7 @@ export function showIntro({ replay = false } = {}) {
 
     const langCard = h('section', { class: 'intro-sec' },
       h('div', { class: 'intro-sec__head' }, h('span', { class: 'intro-sec__icn' }, icon('globe')), h('div', {}, h('h3', {}, t('introLangT')), h('p', {}, t('introLangD')))),
-      h('div', { class: 'intro-choice-grid' },
-        choiceCard({ title: t('persian'), desc: t('introLangFaD'), active: lang === 'fa', onclick: () => { setLang('fa'); render(); } }),
-        choiceCard({ title: t('english'), desc: t('introLangEnD'), active: lang === 'en', onclick: () => { setLang('en'); render(); } })));
+      languageCards({ current: lang, cls: 'lang-cards--intro', onPick: (id) => { if (id === lang) return; setLang(id); render(); } }));
 
     const themeCard = h('section', { class: 'intro-sec' },
       h('div', { class: 'intro-sec__head' }, h('span', { class: 'intro-sec__icn' }, icon('sun')), h('div', {}, h('h3', {}, t('introThemeT')), h('p', {}, t('introThemeD')))),
@@ -267,7 +268,7 @@ export function showIntro({ replay = false } = {}) {
     const accent = document.documentElement.dataset.accent || 'green';
     const cur = CURSORS.find((c) => c.id === currentCursor()) ?? CURSORS[0];
     const rows = [
-      ['globe', t('introLangT'), lang === 'fa' ? t('persian') : t('english')],
+      ['globe', t('introLangT'), langName()],
       ['sun', t('introThemeT'), theme === 'dark' ? t('dark') : t('light')],
       ['spark', t('introModeT'), lite ? t('liteSimple') : t('liteFull')],
       ['palette2', t('introAccentT'), paletteLabel(accent)],

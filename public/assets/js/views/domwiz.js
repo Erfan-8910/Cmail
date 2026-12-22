@@ -6,19 +6,17 @@
 // Exit at any point → "save as draft, or leave for good?" — drafts resume
 // exactly where they stopped, straight from the domains table.
 import { api, errText } from '../api.js';
-import { t, lang } from '../i18n.js';
+import { t, fmtNum } from '../i18n.js';
 import { h, clear, icon, toast, modal, copyText, vibrate } from '../ui.js';
 import { domainGuide } from './domguide.js';
 
 const POLL_MS = 4000;
 
-const fa = lang === 'fa';
-const faNum = (n) => fa ? String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(n);
 
 // progress rail: two stations, the active one lit
 function rail(active) {
   const st = (i, label) => h('div', { class: `wiz__st ${active === i ? 'is-on' : ''} ${active > i ? 'is-done' : ''}` },
-    h('span', { class: 'wiz__st-n' }, active > i ? icon('check') : faNum(i)),
+    h('span', { class: 'wiz__st-n' }, active > i ? icon('check') : fmtNum(i)),
     h('span', { class: 'wiz__st-t' }, label));
   return h('div', { class: 'wiz__rail' }, st(1, t('wizStepConnect')), h('span', { class: 'wiz__rail-l' }), st(2, t('wizStepVerify')));
 }
@@ -165,7 +163,7 @@ export function openDomainWizard(domain, { onDone, onExit } = {}) {
       const left = expiry - Date.now();
       if (left <= 0) { expireTxt.textContent = ''; return; }
       const h2 = Math.floor(left / 3600_000), m2 = Math.floor((left % 3600_000) / 60_000);
-      expireTxt.textContent = `${t('wizCodeExpire')} · ${faNum(h2)}:${faNum(String(m2).padStart(2, '0'))}`;
+      expireTxt.textContent = `${t('wizCodeExpire')} · ${fmtNum(h2)}:${fmtNum(String(m2).padStart(2, '0'))}`;
     }, 1000);
   }
 

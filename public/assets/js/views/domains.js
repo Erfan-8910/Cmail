@@ -4,7 +4,7 @@
 // switches right on the card, and the numbers underneath. The page opens with
 // a stat strip so the whole fleet is visible in one glance.
 import { api, errText } from '../api.js';
-import { t, lang } from '../i18n.js';
+import { t, fmtNum } from '../i18n.js';
 import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo, vibrate } from '../ui.js';
 import { openDomainWizard } from './domwiz.js';
 import { domainGuide, dnsCheckResult, normalizeDomain, isValidDomain } from './domguide.js';
@@ -306,15 +306,14 @@ export async function renderDomains(root) {
       const v = (ok, txt, fix, warn) => diag.append(h('div', { class: `diag-line ${ok === true ? 'is-ok' : ok === null || warn ? 'is-warn' : 'is-bad'}` },
         h('span', { class: 'diag-line__icn' }, icon(ok === true ? 'check' : warn || ok === null ? 'info' : 'x')),
         h('div', {}, h('b', {}, txt), fix ? h('span', { class: 'small muted' }, fix) : '')));
-      const faNums = (s) => lang === 'fa' ? String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(s);
-      api.get(`/api/addresses/domains/${d.id}/diagnostics`).then((r) => {
+            api.get(`/api/addresses/domains/${d.id}/diagnostics`).then((r) => {
         clear(diag);
         if (!r?.ok) { v(null, t('error'), '', true); return; }
         for (const it of (r.items ?? [])) {
           let txt = t(it.code) || it.code;
           if (it.params) {
             for (const [k, val] of Object.entries(it.params)) {
-              txt = txt.replaceAll(`{${k}}`, k === 'n' && lang === 'fa' ? faNums(val) : String(val));
+              txt = txt.replaceAll(`{${k}}`, k === 'n' ? fmtNum(val) : String(val));
             }
           }
           v(it.level === 'ok', txt, '', it.level !== 'ok');
@@ -403,11 +402,8 @@ export async function renderDomains(root) {
 
   function routingHelp() {
     return h('details', { class: 'guide' },
-      h('summary', {}, icon('info'), lang === 'fa' ? 'چطور چند دامنه اضافه کنم؟' : 'How do I add multiple domains?'),
-      h('p', { class: 'small muted' },
-        lang === 'fa'
-          ? 'هر دامنه (یا ساب‌دامنه) باید روی همان اکانت Cloudflare ثبت باشد. برای هر کدام سه قدم کافی است: ۱) Email Routing را روشن کن ۲) دامنه را همین‌جا اضافه کن ۳) ویزارد وصل‌کردن را تا تأیید جلو ببر. اگر وسط کار ببینی و بروی، ثبتِ ناتمام در همین صفحه می‌ماند و از همان‌جا ادامه پیدا می‌کند؛ تا وقتی کامل نشده، برایش صندوق ساخته نمی‌شود. بعد از تأیید هم دکمهٔ «بررسی DNS» روی هر کارت، سلامت رکوردها را زنده نشان می‌دهد.'
-          : 'Each domain (or subdomain) must live on your Cloudflare account. Three steps per domain: 1) enable Email Routing, 2) add the domain here, 3) walk the connect wizard through verification. Leave mid-way and the unfinished registration stays right here, resuming where it stopped — mailboxes stay locked until it completes. After verification, each card’s “DNS check” button shows the live health of its records.'));
+      h('summary', {}, icon('info'), t('domMultiQ')),
+      h('p', { class: 'small muted' }, t('domMultiD')));
   }
 
   await load();

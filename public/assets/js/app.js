@@ -1,6 +1,6 @@
 // Cmail — app shell: boot, router, floating pill navigation + account switcher
 import { api, state, errText } from './api.js';
-import { t, setLang, lang, nextLang } from './i18n.js';
+import { t, setLang, lang, nextLang, fmtNum } from './i18n.js';
 import { h, clear, icon, toast, vibrate, avatarColor, closeAllOverlays, confirmBox, copyText, shareFrozen, shareUnfrozen } from './ui.js';
 import * as island from './island.js';
 import { openCmdk, closeCmdk, cmdkIsOpen, cmdkKey } from './cmdk.js';
@@ -28,6 +28,8 @@ const pbEnd = document.getElementById('pb-end');
 const pbVer = document.getElementById('pb-ver');
 const tabbar = document.getElementById('tabbar');
 const tabbarIn = document.getElementById('tabbar-in');
+// language switch from Settings keeps the scroll position (no jump)
+let keepScrollUntil = 0;
 
 // ---------- routing ----------
 const routes = {
@@ -129,7 +131,7 @@ async function route() {
   renderShell(page, authView);
   if (stale()) return;
   clear(app);
-  window.scrollTo({ top: 0 });
+  if (performance.now() > keepScrollUntil) window.scrollTo({ top: 0 });
 
   // a share guest gets no admin alerts — its own island lives above the page
   const alertHost = document.getElementById('sysalert');
@@ -202,7 +204,7 @@ async function runMainView(view, arg, stale) {
   let rendered = null;
   const mount = () => {
     clear(app);
-    window.scrollTo({ top: 0 });
+    if (performance.now() > keepScrollUntil) window.scrollTo({ top: 0 });
     app.className = 'view';
     rendered = view(app, arg); // sync part paints the reserved shell at once
   };
@@ -420,9 +422,7 @@ function dhms(ms) {
   const h = String(Math.floor((s % 86400) / 3600)).padStart(2, '0');
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
-  return lang === 'fa'
-    ? `${d ? d + ' روز و ' : ''}${h}:${m}:${ss}`
-    : `${d ? d + 'd ' : ''}${h}:${m}:${ss}`;
+  return `${d ? fmtNum(d) + t('dhmsDay') : ''}${h}:${m}:${ss}`;
 }
 
 export function removeShareIsland() {
@@ -477,7 +477,7 @@ function renderShareIsland() {
   },
     h('span', { class: 'sisland__icn' }, icon('users')),
     h('span', { class: 'sisland__label' },
-      shAddrs.length === 1 ? localPart(shAddrs[0]) : t('shareIslandCount').replace('{n}', lang === 'fa' ? faDig(shAddrs.length) : String(shAddrs.length))),
+      shAddrs.length === 1 ? localPart(shAddrs[0]) : t('shareIslandCount').replace('{n}', fmtNum(shAddrs.length))),
     h('span', { class: 'sisland__clock' }, icon('clock'), cd),
     h('span', { class: 'sisland__q', 'aria-hidden': 'true' }, icon('help')));
 
@@ -993,7 +993,7 @@ export function updateUnreadBadge() {
     invalidateAccounts();
     clear(app);
   });
-  window.addEventListener('cmail:rerender', () => { if (!location.hash.includes('/status')) route(); });
+  window.addEventListener('cmail:rerender', (e) => { if (location.hash.includes('/status')) return; if (e?.detail?.keepScroll) keepScrollUntil = performance.now() + 1800; route(); });
   window.addEventListener('cmail:unread-changed', (e) => { state.unread = e.detail ?? 0; updateUnreadBadge(); });
   window.addEventListener('hashchange', () => { closeSwitcher(); route(); });
 
