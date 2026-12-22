@@ -161,7 +161,8 @@ async function appearancePane() {
     h('div', {}, h('div', { class: 'set-row__t' }, t('lookLangT')), h('div', { class: 'set-row__d' }, t('lookLangD'))),
     h('div', { class: 'row' },
       h('button', { class: `chip ${lang === 'fa' ? 'is-on' : ''}`, onclick: () => { setLang('fa'); location.reload(); } }, t('persian')),
-      h('button', { class: `chip ${lang === 'en' ? 'is-on' : ''}`, onclick: () => { setLang('en'); location.reload(); } }, t('english'))));
+      h('button', { class: `chip ${lang === 'en' ? 'is-on' : ''}`, onclick: () => { setLang('en'); location.reload(); } }, t('english')),
+      h('button', { class: `chip ${lang === 'zh' ? 'is-on' : ''}`, onclick: () => { setLang('zh'); location.reload(); } }, t('chinese'))));
 
   function redraw() { appearancePane().then((p) => { pane.replaceWith(p); }); }
 

@@ -4,7 +4,7 @@
 // account door and the shared-access door (بخش ورود اشتراکی) — the credential
 // an admin handed out signs the guest straight into its shared mailboxes.
 import { api, state, errText } from '../api.js';
-import { t, lang, setLang } from '../i18n.js';
+import { t, lang, setLang, nextLang } from '../i18n.js';
 import { h, clear, icon, toast, copyText, vibrate, shareFrozen } from '../ui.js';
 import { setTheme } from '../app.js';
 
@@ -95,7 +95,7 @@ export function renderLogin(root) {
   // header controls
   const ctrls = h('div', { class: 'auth-ctrls' },
     h('button', { class: 'glass-btn', title: t('theme'), onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('sun')),
-    h('button', { class: 'glass-btn', title: t('language'), onclick: () => { setLang(lang === 'fa' ? 'en' : 'fa'); clear(root); renderLogin(root); } }, icon('globe')),
+    h('button', { class: 'glass-btn', title: t('language'), onclick: () => { setLang(nextLang()); clear(root); renderLogin(root); } }, icon('globe')),
   );
   root.append(ctrls);
 
