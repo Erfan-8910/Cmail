@@ -12,11 +12,14 @@ src = src.replace(/export const dict/, 'const dict').replace(/export (let|functi
 // remove the trailing applyLang side-effects if any DOM access sneaks in
 const fn = new Function(src + '; return dict;');
 const dict = fn();
-const fa = Object.keys(dict.fa);
-const en = Object.keys(dict.en);
-console.log('fa:', fa.length, '· en:', en.length);
-const missEn = fa.filter((k) => !en.includes(k));
-const missFa = en.filter((k) => !fa.includes(k));
-console.log('missing in en:', JSON.stringify(missEn));
-console.log('missing in fa:', JSON.stringify(missFa));
-process.exit(missEn.length || missFa.length ? 1 : 0);
+const langs = ['fa', 'en', 'zh'];
+const keys = Object.fromEntries(langs.map((l) => [l, Object.keys(dict[l] ?? {})]));
+console.log(langs.map((l) => `${l}: ${keys[l].length}`).join(' · '));
+let bad = 0;
+for (const l of langs) {
+  const miss = keys.en.filter((k) => !keys[l].includes(k));
+  const extra = keys[l].filter((k) => !keys.en.includes(k));
+  if (miss.length || extra.length) bad++;
+  console.log(`missing in ${l}:`, JSON.stringify(miss), '· extra in', l + ':', JSON.stringify(extra));
+}
+process.exit(bad ? 1 : 0);
