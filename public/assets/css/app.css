@@ -6774,3 +6774,18 @@ html[data-lite='1'] .lang-card__tick, html[data-lite='1'] .lang-card__state { tr
   .lang-card, .lang-card__tick { transition: none; }
   .lang-card:hover, .lang-card:active { transform: none; }
 }
+
+/* v3.3.4 zh round — follow-up: language cards follow their container, never clip;
+   chips keep their label on one line and wrap as a group when space runs out */
+.lang-cards { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+.lang-card { min-height: 0; }
+.lang-card__name, .lang-card__sample, .lang-card__dir { white-space: normal; overflow: visible; text-overflow: clip; }
+.lang-card__name { word-break: keep-all; }
+.lang-card__meta { flex-wrap: wrap; row-gap: 4px; }
+.chip { white-space: nowrap; }
+.set-row { flex-wrap: wrap; row-gap: 8px; }
+.set-row > .row, .set-row .row { flex-wrap: wrap; row-gap: 6px; }
+@media (max-width: 700px) {
+  .lang-cards { grid-template-columns: 1fr; }
+  .lang-card, .lang-cards--intro .lang-card { padding: 11px 12px; gap: 6px; border-radius: 14px; }
+}
