@@ -161,7 +161,8 @@ async function appearancePane() {
     h('div', {}, h('div', { class: 'set-row__t' }, t('lookLangT')), h('div', { class: 'set-row__d' }, t('lookLangD'))),
     h('div', { class: 'row' },
       h('button', { class: `chip ${lang === 'fa' ? 'is-on' : ''}`, onclick: () => { setLang('fa'); location.reload(); } }, t('persian')),
-      h('button', { class: `chip ${lang === 'en' ? 'is-on' : ''}`, onclick: () => { setLang('en'); location.reload(); } }, t('english'))));
+      h('button', { class: `chip ${lang === 'en' ? 'is-on' : ''}`, onclick: () => { setLang('en'); location.reload(); } }, t('english')),
+      h('button', { class: `chip ${lang === 'zh' ? 'is-on' : ''}`, onclick: () => { setLang('zh'); location.reload(); } }, t('chinese'))));
 
   function redraw() { appearancePane().then((p) => { pane.replaceWith(p); }); }
 
@@ -303,7 +304,6 @@ async function notificationsPane() {
     h('p', { class: 'small muted set-card__d' }, t('notifCardD')),
     toggleRow,
     supported && perm === 'denied' ? h('p', { class: 'small muted', style: { margin: '8px 0 0' } }, t('notifDeniedHelp')) : '',
-    bgRow,
     h('div', { class: 'set-row set-row--tight' },
       h('div', {},
         h('div', { class: 'set-row__t' }, t('notifTestT')),
@@ -600,14 +600,14 @@ async function devicesCard() {
   // the friendliest name a user-agent can give up
   function deviceInfo(ua) {
     const s = String(ua ?? '');
-    let icn = 'monitor', name = lang === 'fa' ? 'دستگاه ناشناس' : 'Unknown device';
+    let icn = 'monitor', name = t('devUnknown');
     if (/iphone/i.test(s)) { icn = 'phone'; name = 'iPhone'; }
     else if (/ipad/i.test(s)) { icn = 'phone'; name = 'iPad'; }
     else if (/android/i.test(s)) { icn = 'phone'; name = 'Android'; }
     else if (/windows/i.test(s)) { icn = 'monitor'; name = 'Windows'; }
     else if (/mac os x|macintosh/i.test(s)) { icn = 'monitor'; name = 'macOS'; }
     else if (/linux/i.test(s)) { icn = 'monitor'; name = 'Linux'; }
-    let browser = lang === 'fa' ? 'مرورگر' : 'Browser';
+    let browser = t('devBrowser');
     if (/edg\//i.test(s)) browser = 'Edge';
     else if (/chrome|crios/i.test(s)) browser = 'Chrome';
     else if (/firefox|fxios/i.test(s)) browser = 'Firefox';
@@ -865,7 +865,7 @@ async function storageCard() {
     const list = h('div', { class: 'st-big' }, h('div', { class: 'small muted st-big__t' }, t('storageBiggest')));
     for (const m of st.biggest) {
       list.append(h('div', { class: 'st-big__row' },
-        h('span', { class: 'st-big__subj' }, m.subject || '(no subject)'),
+        h('span', { class: 'st-big__subj' }, m.subject || t('noSubject')),
         h('span', { class: 'small muted mono' }, fmtBytes(m.size)),
         h('button', { class: 'icon-btn', title: t('openMail'), 'aria-label': t('openMail'), onclick: () => { location.hash = `#/mail/m/${m.id}`; } }, icon('external')),
         h('button', { class: 'icon-btn', title: t('delete'), 'aria-label': t('delete'), onclick: () => confirmBox(t('delOneConfirm'), async () => {
@@ -1150,9 +1150,7 @@ async function sendingPane() {
   return h('div', { class: 'glass card' },
     h('h3', { style: { margin: '0 0 10px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, t('sending'), stateChip),
     h('p', { class: 'small muted', style: { marginTop: 0 } },
-      lang === 'fa'
-        ? 'هر سرویس ارسال = یک فرستنده + یک کلید API. فقط صندوق‌هایی روی دامنه‌ی همین فرستنده‌ها می‌توانند ایمیل بفرستند — همان چیزی که سرویس‌های ارسال خودشان هم لازم دارند. با «بررسی API» با چشم خودت ببین کلید معتبر است و فرستنده واقعاً در سرویس ثبت شده؛ پیش از ذخیره هم می‌توانی بررسی کنی.'
-        : 'Each sending service = one sender email + one API key. Only mailboxes on the sender\u2019s domain may send — the same rule the providers enforce themselves. Use «Check API» to see, with your own eyes, that the key works and the sender is really registered there; you can check before saving too.'),
+      t('sendServiceIntro')),
     guide,
     listWrap,
     addCard,

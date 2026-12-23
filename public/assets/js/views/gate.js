@@ -1,7 +1,7 @@
 // Cmail — setup gate: nothing opens until every prerequisite is connected.
 // Shows live status, a progress ring, and a complete fix-guide for each missing piece.
 import { api, state, errText } from '../api.js';
-import { t, lang, setLang } from '../i18n.js';
+import { t, lang, setLang, nextLang } from '../i18n.js';
 import { h, clear, icon, toast, confirmBox, copyText, vibrate } from '../ui.js';
 import { setTheme } from '../app.js';
 import { openDomainWizard } from './domwiz.js';
@@ -18,7 +18,7 @@ export async function renderGate(root) {
   clear(root);
   const ctrls = h('div', { class: 'auth-ctrls' },
     h('button', { class: 'glass-btn', title: t('theme'), onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon('sun')),
-    h('button', { class: 'glass-btn', title: t('language'), onclick: () => { setLang(lang === 'fa' ? 'en' : 'fa'); renderGate(root); } }, icon('globe')),
+    h('button', { class: 'glass-btn', title: t('language'), onclick: () => { setLang(nextLang()); renderGate(root); } }, icon('globe')),
   );
   root.append(ctrls);
   const gate = h('div', { class: 'gate' });

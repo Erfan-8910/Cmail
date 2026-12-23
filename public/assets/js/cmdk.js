@@ -1,7 +1,7 @@
 // Cmail — Command Palette (⌘K) · quick launcher
 // search across navigation, actions, inboxes and live email results
 import { api, state } from './api.js';
-import { t, setLang, lang } from './i18n.js';
+import { t, setLang, lang, nextLang } from './i18n.js';
 import { h, clear, icon, toast, vibrate } from './ui.js';
 import { setTheme, setAccent, switchAccount } from './app.js';
 import { openCompose, createAddressModal } from './views/mail.js';
@@ -143,7 +143,7 @@ function buildSources(q) {
   }
   acts.push(
     { icn: document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', label: t('cmdkTheme'), kw: 'dark light theme appearance', run: () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); } },
-    { icn: 'globe', label: t('cmdkLang'), kw: 'language fa en persian english', run: () => { setLang(lang === 'fa' ? 'en' : 'fa'); window.dispatchEvent(new CustomEvent('cmail:rerender')); } },
+    { icn: 'globe', label: t('cmdkLang'), kw: 'language fa en zh persian english chinese 简体中文', run: () => { setLang(nextLang()); window.dispatchEvent(new CustomEvent('cmail:rerender')); } },
   );
   if (state.user) acts.push({ icn: 'logout', label: t('logout'), kw: 'sign out exit', run: doLogout });
   const actHits = acts.filter((a) => rank(a.label) >= 0 || match(a.kw)).sort((a, b) => rank(a.label) - rank(b.label));
