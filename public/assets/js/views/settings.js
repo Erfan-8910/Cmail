@@ -1052,7 +1052,7 @@ async function storageCard() {
     const list = h('div', { class: 'st-big' }, h('div', { class: 'small muted st-big__t' }, t('storageBiggest')));
     for (const m of st.biggest) {
       list.append(h('div', { class: 'st-big__row' },
-        h('span', { class: 'st-big__subj' }, m.subject || '(no subject)'),
+        h('span', { class: 'st-big__subj' }, m.subject || t('noSubject')),
         h('span', { class: 'small muted mono' }, fmtBytes(m.size)),
         h('button', { class: 'icon-btn', title: t('openMail'), 'aria-label': t('openMail'), onclick: () => { location.hash = `#/mail/m/${m.id}`; } }, icon('external')),
         h('button', { class: 'icon-btn', title: t('delete'), 'aria-label': t('delete'), onclick: () => confirmBox(t('delOneConfirm'), async () => {
