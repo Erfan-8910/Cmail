@@ -1,5 +1,5 @@
 // Cmail — UI helpers: dom builder, icons, toasts, modals, menus, copy
-import { t } from './i18n.js';
+import { t, locale } from './i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SVG_TAGS = new Set(['svg', 'circle', 'rect', 'path', 'line', 'text', 'g', 'defs', 'ellipse', 'polygon', 'polyline']);
@@ -413,6 +413,15 @@ export function shareUnfrozen(resumed = false) {
 // retires the dialog AND its Escape listener together
 const liveClosers = new Set();
 
+// v3.3.4 — floating widgets outside ui.js (the bell panel) register their own
+// closer so navigation retires BOTH the DOM node and its module state/listeners
+// (removing the node behind the module's back left a stale panelEl behind).
+export function registerOverlayCloser(fn) {
+  if (typeof fn !== 'function') return () => {};
+  liveClosers.add(fn);
+  return () => { liveClosers.delete(fn); };
+}
+
 export function closeAllOverlays() {
   for (const fn of [...liveClosers]) { try { fn(); } catch { /* already gone */ } }
   // floating menus + account popovers die with the page too; the mail view
@@ -536,7 +545,7 @@ export function timeAgo(ts, t) {
 }
 
 export function fmtDate(ts) {
-  return new Date(ts).toLocaleString(document.documentElement.lang === 'fa' ? 'fa-IR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(ts).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function fmtBytes(n) {

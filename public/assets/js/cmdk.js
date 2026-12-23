@@ -153,7 +153,7 @@ function buildSources(q) {
   const accents = [['green', 'paletteGreen'], ['blue', 'paletteBlue'], ['purple', 'palettePurple'], ['amber', 'paletteAmber']];
   const accHits = accents
     .map(([key, lk]) => ({ key, label: t(lk), kw: 'accent color palette theme' }))
-    .filter((a) => query && (rank(a.label) >= 0 || /acc|pal|رنگ|پالت/.test(query)));
+    .filter((a) => query && (rank(a.label) >= 0 || /acc|pal|رنگ|پالت|颜色|配色|主题/.test(query)));
   if (accHits.length) s.push({
     title: t('palette'), items: accHits.map((a) => ({
       icn: 'palette2', label: a.label, swatch: a.key, run: () => {
@@ -202,7 +202,7 @@ async function fetchEmailResults() {
     lastQuery = q;
     const hits = (r.emails ?? []).map((em) => ({
       icn: 'mail',
-      label: em.subject || '(no subject)',
+      label: em.subject || t('noSubject'),
       sub: `${em.from_name || em.from_addr} · ${em.preview || ''}`.slice(0, 70),
       run: () => { location.hash = `#/mail/m/${em.id}`; },
     }));

@@ -209,7 +209,7 @@ function buildPrintDoc(em, atts, note, logo, headers) {
     background: var(--paper); color: var(--ink);
     box-shadow: 0 2px 18px rgba(40,36,24,.14);
     padding: 19mm 17mm 22mm;
-    font-family: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+    font-family: 'Vazirmatn', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', Tahoma, sans-serif;
     font-size: 13.2px; line-height: 1.85;
   }
   ${paperTextureCss()}

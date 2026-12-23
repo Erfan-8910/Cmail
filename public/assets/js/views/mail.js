@@ -3,8 +3,8 @@
 // Opening an email navigates to its own page (#/mail/m/:id) — never a popup.
 // HTML emails are sanitized and rendered in a height-adaptive sandboxed frame.
 import { api, state, errText } from '../api.js';
-import { t, lang } from '../i18n.js';
-import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo, esc, avatarColor, fmtBytes, fmtCountdown, vibrate, glyphTile, lockBadge, shareFrozen, shareUnfrozen } from '../ui.js';
+import { t, lang, fmtNum, locale } from '../i18n.js';
+import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo, esc, avatarColor, fmtBytes, fmtCountdown, fmtDate, vibrate, glyphTile, lockBadge, shareFrozen, shareUnfrozen, dropdown } from '../ui.js';
 import { entryModal, tempGuard, tempAuthorized, grantTempAuth } from './vault.js';
 import { invalidateAccounts, reroute } from '../app.js';
 import * as island from '../island.js';
@@ -12,9 +12,18 @@ import { sanitizeEmailHtml, detectDir, mailFrameCss, MAIL_FRAME_CSP, rewriteCidR
 import { openPrint } from '../print.js';
 import { playTrack, closePlayer } from '../player.js';
 import { download } from '../dl.js';
+import { dressFrame } from '../cursors.js';
 
 let box = 'inbox';
 let search = '';
+// v3.3.4 field round 3 — Gmail-style list controls: filter chips (all · unread ·
+// starred · attachments) and a sort order (newest · oldest · sender · unread
+// first). Both are client-side cuts over the loaded pages; sort is remembered.
+let filter = 'all';
+let sortBy = (() => { try { return localStorage.getItem('cmail_sort') || 'newest'; } catch { return 'newest'; } })();
+let filterBarEl = null;
+let sortBtnEl = null;
+let filterSig = '';
 let selected = new Set();
 let cursorIdx = -1;      // keyboard cursor over the visible list
 let lastFirstId = null;  // newest known message (auto-refresh)
@@ -91,6 +100,50 @@ const sendReady = () => state.setup?.sending_ready !== false && !!state.setup?.a
 // the owner always passes
 const can = (p) => !state.user?.share || (state.user.share.perms || []).includes(p);
 
+// ---------- v3.3.4 round 4: drawer state, swipe actions, local stars ----------
+// one helper owns the drawer: the grid class moves the panel, the body class
+// lifts the whole app column above the pill bar, the error banners and the
+// FAB while the menu is open (a plain class, not :has, so every phone gets it)
+function setDrawer(open) {
+  const grid = document.querySelector('.mail');
+  const on = !!open && !!grid;
+  if (grid) grid.classList.toggle('show-sidebar', on);
+  document.body.classList.toggle('has-drawer', on);
+  if (on) { try { closeCtxMenu(); } catch { /* not built yet */ } }
+}
+
+// swipe choices — remembered per device, applied at once on every change
+const SWIPE_KEYS = ['archive', 'delete', 'read', 'unread', 'star', 'unstar', 'important'];
+const SWIPE_DEFAULT = { left: 'delete', right: 'archive' };
+function swipePref(side) {
+  try {
+    const v = localStorage.getItem(`cmail_swipe_${side}`);
+    if (v && (SWIPE_KEYS.includes(v) || v.startsWith('folder:'))) return v;
+  } catch { /* private */ }
+  return SWIPE_DEFAULT[side];
+}
+let swipeLeft = swipePref('left');
+let swipeRight = swipePref('right');
+window.addEventListener('cmail:swipe-changed', () => {
+  swipeLeft = swipePref('left'); swipeRight = swipePref('right');
+  if (listScroll?.isConnected) drawList();
+});
+
+// “important” rides the device (the worker keeps starred/read/folder only) —
+// a local set keyed by the signed-in user, so two people on one browser
+// never share marks
+const IMP_KEY = () => `cmail_important_${state.user?.id ?? 'anon'}`;
+function impSet() {
+  try { const a = JSON.parse(localStorage.getItem(IMP_KEY()) || '[]'); return new Set(Array.isArray(a) ? a : []); } catch { return new Set(); }
+}
+function impHas(id) { return impSet().has(id); }
+function impSetOne(id, on) {
+  const s = impSet();
+  if (on) s.add(id); else s.delete(id);
+  try { localStorage.setItem(IMP_KEY(), JSON.stringify([...s].slice(-2000))); } catch { /* private */ }
+  return on;
+}
+
 // global cross-module events (command palette → mail)
 window.addEventListener('cmail:refresh-mail', () => {
   if (!listScroll?.isConnected) return;
@@ -127,22 +180,30 @@ export async function renderMail(root, arg) {
 
   box = 'inbox';
   search = '';
+  filter = 'all';
   selected.clear();
   cursorIdx = -1;
   lastFirstId = null;
   newFlashId = null;
   selecting = false;
 
-  const view = h('div', { class: 'view view--full' });
+  // v3.3.4 — #app already carries `.view`; nesting a second `.view--full`
+  // inside it doubled the shell padding (content began 132px/152px from the
+  // top instead of 66px/76px) and pushed the page past one viewport. Add
+  // the full-height class to the route root and append the grid directly.
+  root.classList.add('view--full');
+  // the app column is the only scroller while the inbox is up — the page
+  // itself never scrolls, so the browser's pull-to-refresh cannot move the
+  // top bar (the list scrolls inside its own card)
+  document.body.classList.add('app-full');
   const grid = h('div', { class: 'mail' });
-  const scrim = h('div', { class: 'mail__scrim', onclick: () => grid.classList.remove('show-sidebar') });
+  const scrim = h('div', { class: 'mail__scrim', onclick: () => setDrawer(false) });
 
   const sidebar = buildSidebar();
   const mainCol = buildMain();
 
   grid.append(sidebar, mainCol, scrim);
-  view.append(grid);
-  root.append(view);
+  root.append(grid);
 
   // the compose option is always on stage for those who may send: a frozen
   // lock rides beside the paper plane while no sending provider is connected,
@@ -152,7 +213,7 @@ export async function renderMail(root, arg) {
   if (can('compose')) {
     const fab = h('button', { class: `compose-fab ${sendReady() ? '' : 'is-locked'}`, title: sendReady() ? t('compose') : t('sendLockedTitle'), 'aria-label': sendReady() ? t('compose') : t('sendLockedTitle'), onclick: () => sendReady() ? openCompose() : toast(t('sendLockedToast'), 'err') }, icon('send'));
     if (!sendReady()) fab.append(lockBadge('frozen', t('sendLockedTitle')));
-    view.append(fab);
+    root.append(fab);
   }
 
   await loadAddresses();
@@ -250,7 +311,7 @@ const activeAccount = () => (state.addresses ?? []).find((x) => x.id === state.c
 function switchInbox(id, opts = {}) {
   state.currentAddressId = id;
   localStorage.setItem('cmail_acct', id ?? '');
-  box = 'inbox'; search = '';
+  box = 'inbox'; search = ''; filter = 'all';
   selected.clear(); selecting = false;
   cursorIdx = -1; lastFirstId = null; newFlashId = null;
   folders = []; foldersSig = '';   // the folder set belongs to the account — never bleed across
@@ -267,7 +328,7 @@ function switchInbox(id, opts = {}) {
   const act = activeAccount();
   state.unread = act?.unread ?? 0;
   window.dispatchEvent(new CustomEvent('cmail:unread-changed', { detail: state.unread }));
-  if (!opts.keepClosed) document.querySelector('.mail')?.classList.remove('show-sidebar');
+  if (!opts.keepClosed) setDrawer(false);
   vibrate(5);
 }
 
@@ -346,7 +407,7 @@ function drawSidebar() {
   ]) {
     rail.append(h('button', {
       class: `mfolder ${box === key ? 'is-on' : ''}`,
-      onclick: () => { box = key; drawSidebar(); drawList(); drawBar(); vibrate(5); },
+      onclick: () => { box = key; drawSidebar(); drawList(); drawBar(); setDrawer(false); vibrate(5); },
     },
       h('span', { class: 'mfolder__icn' }, icon(icn)),
       h('span', { class: 'mfolder__t' }, label),
@@ -371,7 +432,7 @@ function drawSidebar() {
       frail.append(h('button', {
         class: `mfolder ${box === `f:${f.id}` ? 'is-on' : ''}`,
         title: f.sort_from ? `${t('folderRule')}: ${f.sort_from}` : '',
-        onclick: () => { box = `f:${f.id}`; drawSidebar(); drawList(); drawBar(); vibrate(5); },
+        onclick: () => { box = `f:${f.id}`; drawSidebar(); drawList(); drawBar(); setDrawer(false); vibrate(5); },
       },
         h('span', { class: `fdot fdot--${f.color || 'amber'}` }, ''),
         h('span', { class: 'mfolder__t' }, f.name),
@@ -562,18 +623,34 @@ function buildMain() {
   // ----- the account oval: name + full address + copy, one clear identity -----
   // never a switcher — switching lives only in the avatar circle at the top
   // of the page, so nothing inside the inbox ever jumps between accounts
-  ovalEl = h('div', { class: 'acct-oval' });
+  // v3.3.4 — the oval is reserved at its real height before the address
+  // fetch lands; the old empty 16px placeholder grew to 50px and pushed the
+  // search box and the whole inbox card down on every cold load
+  ovalEl = h('div', { class: 'acct-oval acct-oval--skel', 'aria-hidden': 'true' },
+    h('span', { class: 'skel acct-oval__ava' }),
+    h('span', { class: 'acct-oval__txt' },
+      h('span', { class: 'skel', style: { width: '84px', height: '11px' } }),
+      h('span', { class: 'skel', style: { width: '128px', height: '9px', marginTop: '5px' } })));
   const ovalRow = h('div', { class: 'mail__ovalrow' },
     ovalEl,
     h('div', { class: 'row', style: { gap: '5px' } },
       composeBtn(),
-      h('button', { class: 'icon-btn', title: t('navAddresses'), onclick: () => document.querySelector('.mail')?.classList.toggle('show-sidebar'), dataset: { mobile: 'menu' } }, icon('menu')),
+      h('button', { class: 'icon-btn', title: t('navAddresses'), 'aria-label': t('navAddresses'), 'aria-expanded': 'false', onclick: (e) => { const open = !document.querySelector('.mail')?.classList.contains('show-sidebar'); setDrawer(open); e.currentTarget.setAttribute('aria-expanded', String(open)); }, dataset: { mobile: 'menu' } }, icon('menu')),
     ));
 
+  const searchClear = h('button', {
+    class: 'mail__searchclear', type: 'button', title: t('searchClear'), 'aria-label': t('searchClear'), hidden: true,
+    onclick: () => {
+      searchInput.value = ''; search = ''; searchClear.hidden = true;
+      emails = []; listEnd = false; lastTotal = 0; loadEmails(true); searchInput.focus();
+    },
+  }, icon('x'));
   const searchInput = h('input', {
     class: 'input mail__search', type: 'search', placeholder: t('searchHintShort'), title: t('searchHint'),
+    autocomplete: 'off', enterkeyhint: 'search',
     oninput: (e) => {
       search = e.target.value.trim();
+      searchClear.hidden = !searchInput.value;
       // v3.2.5 — a new query is a new world: the loaded pages belong to the
       // previous query and are dropped before the fetch (deep scroll from the
       // old results must never bleed into the new ones)
@@ -587,14 +664,25 @@ function buildMain() {
   // list back — no hunting for a little x with the keyboard already there
   searchInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (searchInput.value) { searchInput.value = ''; search = ''; loadEmails(true); }
+    if (searchInput.value) { searchInput.value = ''; search = ''; searchClear.hidden = true; loadEmails(true); }
     searchInput.blur();
   });
+  const searchWrap = h('div', { class: 'mail__searchwrap' }, icon('search', 'mail__searchicn'), searchInput, searchClear);
+
+  // ----- filter chips + sort (the Gmail-style list header) -----
+  filterBarEl = h('div', { class: 'mail-filters', role: 'tablist', 'aria-label': t('filterBy') });
+  // v3.3.4 round 4 — the sort key moved to the toolbar: sitting beside the
+  // chips it covered the last chip on every phone width. The chips now own
+  // the full row, and the sort key keeps its own fixed slot in the toolbar.
+  sortBtnEl = h('button', { class: 'icon-btn mail-sortbtn', type: 'button', title: t('sortBy'), 'aria-label': t('sortBy'), onclick: () => openSortMenu(sortBtnEl) });
+  const filtersRow = h('div', { class: 'mail-filtersrow' }, filterBarEl);
+  filterSig = '';
+  drawFilters();
 
   // ----- the one card the whole inbox lives in -----
   // bulk selection exists for those who may act on it — a guest with no
   // star/archive/delete permission never sees the checkbox machinery
-  barMeta = h('span', { class: 'inbox-bar__meta' });
+  barMeta = h('span', { class: 'inbox-bar__meta', hidden: true });
   const bulkable = can('star') || can('archive') || can('delete');
   const allBox = bulkable ? h('button', {
     class: 'inbox-selbox', title: t('selectAll'), 'aria-label': t('selectAll'),
@@ -606,6 +694,7 @@ function buildMain() {
     bulkable ? h('button', { class: 'icon-btn mail__selmode', title: t('islandSelect'), 'aria-label': t('islandSelect'), onclick: () => { selecting = !selecting; vibrate(6); drawList(); drawBar(); if (selecting) toast(t('selHint'), 'ok', 2200); } }, icon('check')) : null,
     h('span', { class: 'autodot', title: t('autoRefreshOn') }, ''),
     h('span', { class: 'inbox-bar__sp' }),
+    sortBtnEl,
     barMeta);
 
   bulkBarEl = h('div', { class: 'inbox-bulk hidden' });
@@ -614,8 +703,64 @@ function buildMain() {
 
   const card = h('section', { class: 'inbox-card glass' }, barEl, bulkBarEl, statusEl, listScroll);
   attachPullToRefresh(card);
-  const sec = h('section', { class: 'mail__main' }, ovalRow, searchInput, card);
+  const sec = h('section', { class: 'mail__main' }, ovalRow, searchWrap, filtersRow, card);
   return sec;
+}
+
+// ---------- filter chips + sort menu (v3.3.4 round 3) ----------
+const FILTERS = [
+  { id: 'all', key: 'filterAll', icon: 'inbox' },
+  { id: 'unread', key: 'filterUnread', icon: 'mail' },
+  { id: 'starred', key: 'filterStarred', icon: 'star' },
+  { id: 'att', key: 'filterAtt', icon: 'paperclip' },
+];
+const SORTS = ['newest', 'oldest', 'sender', 'unread'];
+
+function openSortMenu(anchor) {
+  vibrate(4);
+  dropdown(anchor, SORTS.map((s) => ({
+    icon: sortBy === s ? 'check' : 'columns',
+    label: t(`sort_${s}`),
+    fn: () => { sortBy = s; try { localStorage.setItem('cmail_sort', s); } catch { /* private */ } drawFilters(); drawList(); },
+  })));
+}
+
+// counts come from the box cut (before the filter) so every chip carries its
+// own honest number; the bar only repaints when something really changed
+function drawFilters() {
+  // no isConnected gate: the chips paint with the shell (zero count at first)
+  // so the bar never grows from 0 to 40px after the data lands — no shift
+  if (!filterBarEl) return;
+  const base = boxEmails();
+  const counts = {
+    all: base.length,
+    unread: base.filter((x) => !x.is_read && x.direction !== 'out').length,
+    starred: base.filter((x) => !!x.starred).length,
+    att: base.filter((x) => !!x.has_att).length,
+  };
+  const sig = `${filter}|${sortBy}|${counts.all}|${counts.unread}|${counts.starred}|${counts.att}|${lang}`;
+  if (sig === filterSig) return;
+  filterSig = sig;
+  clear(filterBarEl);
+  for (const f of FILTERS) {
+    const on = filter === f.id;
+    filterBarEl.append(h('button', {
+      class: `mail-filter ${on ? 'is-on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(on), dataset: { filter: f.id },
+      onclick: () => {
+        if (filter === f.id) return;
+        filter = f.id; vibrate(5);
+        filterSig = ''; drawFilters(); drawList(); drawBar();
+        listScroll?.scrollTo({ top: 0 });
+      },
+    }, icon(f.icon), h('span', { class: 'mail-filter__t' }, t(f.key)), h('span', { class: 'mail-filter__n' }, String(counts[f.id] ?? 0))));
+    filterBarEl.lastChild.title = t(f.key);
+  }
+  if (sortBtnEl) {
+    clear(sortBtnEl);
+    sortBtnEl.title = `${t('sortBy')}: ${t(`sort_${sortBy}`)}`;
+    sortBtnEl.setAttribute('aria-label', sortBtnEl.title);
+    sortBtnEl.append(icon('columns'), h('span', { class: 'mail-sortbtn__t' }, t(`sort_${sortBy}`)), icon('chevron', 'mail-sortbtn__chev'));
+  }
 }
 
 // ---------- pull-to-refresh — the thumb's own refresh button ----------
@@ -680,6 +825,8 @@ function attachPullToRefresh(host) {
 function drawOval() {
   if (!ovalEl?.isConnected) return;
   const el = clear(ovalEl);
+  ovalEl.classList.remove('acct-oval--skel');
+  ovalEl.removeAttribute('aria-hidden');
   const a = activeAccount();
   if (!a) { el.append(h('span', { class: 'acct-oval__none muted' }, t('noAccountsYet'))); return; }
   const locked = a.kind === 'temp' && !tempAuthorized(a.id);
@@ -696,6 +843,7 @@ function drawOval() {
 // the toolbar: select-all box, refresh, breathing auto-refresh dot, counters
 function drawBar() {
   if (!barEl?.isConnected) return;
+  drawFilters();
   const allBox = barEl.querySelector('.inbox-selbox');
   const vis = visibleEmails().filter((x) => !x.expired);
   const sel = vis.filter((x) => selected.has(x.id)).length;
@@ -704,7 +852,13 @@ function drawBar() {
     allBox.classList.toggle('is-part', sel > 0 && sel < vis.length);
   }
   clear(barMeta);
-  if (selected.size) {
+  // v3.3.4 — no "0 messages" placeholder before the first page lands: the
+  // counter would then grow and reflow the bar; hide it while the list is
+  // still on its first (or account-switch) load
+  const pending = !emails.length && (listLoading || !listSig);
+  if (pending) {
+    // reserve the slot; content arrives with the list
+  } else if (selected.size) {
     barMeta.append(h('b', {}, String(selected.size)), ' ' + t('selectedN'));
   } else if (box !== 'inbox') {
     // inside a cut (sent · starred · noted · unread · a user folder) the
@@ -721,11 +875,15 @@ function drawBar() {
     // the same way the sidebar rail counts it
     const unread = emails.filter((x) => !x.is_read && x.direction !== 'out').length;
     barMeta.append(
-      h('span', {}, `${emails.length} ${t('acctMails')}`),
+      h('span', { class: 'inbox-bar__count' }, `${emails.length} ${t('acctMails')}`),
       unread > 0 ? h('span', { class: 'inbox-bar__warm' }, `· ${unread} ${t('unread')}`) : '',
       // v3.2.5 — the one-tap sweep: everything unread in this account's world
-      unread > 0 ? h('button', { class: 'btn btn--sm btn--ghost inbox-bar__markall', onclick: markAllRead }, icon('check'), t('markAllRead')) : '');
+      unread > 0 ? h('button', { class: 'btn btn--sm btn--ghost inbox-bar__markall', onclick: markAllRead }, icon('check'), h('span', { class: 'hide-sm' }, t('markAllRead'))) : '');
   }
+  // v3.3.4 — an empty meta node used to take width and then grow, shrinking
+  // the icon buttons beside it; hide it until it has content (new content is
+  // not counted as a layout shift) and keep the buttons from shrinking
+  barMeta.hidden = !barMeta.childNodes.length;
 }
 
 // one honest sweep over the whole scoped world (v3.2.5) — the server does
@@ -774,6 +932,7 @@ async function bulkAction(action, fid) {
   if (action === 'delete') {
     // v3.2.5 — the bulk delete is optimistic with a real undo window: the
     // rows leave the screen at once, the server statement waits 6 s
+    vibrate([10, 40, 10]);
     const goneMap = new Map(emails.filter((x) => ids.includes(x.id)).map((x) => [x.id, x]));
     const restore = () => {
       emails = emails.concat([...goneMap.values()]);
@@ -822,6 +981,7 @@ function optimisticDelete(em) {
     emails.splice(idx, 0, gone);
     drawList(); drawSidebar(); drawBar();
   };
+  vibrate([10, 40, 10]);
   const timer = setTimeout(async () => {
     try { await api.del(`/api/emails/${gone.id}`); loadAddresses(); }
     catch (e) { back(); toast(errText(e), 'err'); }
@@ -1038,9 +1198,8 @@ function hideSlow() {
   statusEl?.classList.add('hidden');
 }
 
-// the visible cut of the box the user is in — fixed folders cut client-side,
-// user folders file by their id
-function visibleEmails() {
+// the box cut alone — fixed folders cut client-side, user folders file by id
+function boxEmails() {
   if (box.startsWith('f:')) { const fid = box.slice(2); return emails.filter((x) => x.folder_id === fid); }
   if (box === 'unread') return emails.filter((x) => !x.is_read && x.direction !== 'out');
   if (box === 'sent') return emails.filter((x) => x.direction === 'out');
@@ -1049,12 +1208,49 @@ function visibleEmails() {
   return emails;
 }
 
+function matchesFilter(x, f) {
+  if (f === 'unread') return !x.is_read && x.direction !== 'out';
+  if (f === 'starred') return !!x.starred;
+  if (f === 'att') return !!x.has_att;
+  if (f === 'noted') return !!x.has_note;
+  return true;
+}
+
+function sortEmails(list) {
+  const arr = [...list];
+  if (sortBy === 'oldest') arr.sort((a, b) => (a.received_at ?? 0) - (b.received_at ?? 0));
+  else if (sortBy === 'sender') arr.sort((a, b) => String(a.from_name || a.from_addr || '').localeCompare(String(b.from_name || b.from_addr || ''), undefined, { sensitivity: 'base' }));
+  else if (sortBy === 'unread') arr.sort((a, b) => (Number(!!a.is_read) - Number(!!b.is_read)) || ((b.received_at ?? 0) - (a.received_at ?? 0)));
+  else arr.sort((a, b) => (b.received_at ?? 0) - (a.received_at ?? 0));
+  return arr;
+}
+
+// the visible cut of the box + the active filter chip, in the chosen order
+function visibleEmails() {
+  const base = boxEmails().filter((x) => matchesFilter(x, filter));
+  if (filter === 'all' && sortBy === 'newest') return base;
+  return sortEmails(base);
+}
+
 function drawList() {
   if (!listScroll?.isConnected) return;   // stale render — touch nothing
   if (moreIO) { moreIO.disconnect(); moreIO = null; }
   // the reader's place survives the repaint — a refresh never throws the
-  // user's scroll back to the top
+  // user's scroll back to the top, and a new letter inserted above keeps the
+  // same row under the eye (anchor by id instead of a raw scrollTop, which
+  // jumped by one row height whenever the list grew at the top)
   const keep = listScroll.scrollTop;
+  const oldBox = listScroll.getBoundingClientRect();
+  let anchorId = null;
+  let anchorOff = 0;
+  for (const r of listScroll.querySelectorAll('.email-row')) {
+    const rb = r.getBoundingClientRect();
+    if (rb.bottom > oldBox.top + 1) {
+      anchorId = r.dataset.id || null;
+      anchorOff = rb.top - oldBox.top;
+      break;
+    }
+  }
   const list = clear(listScroll);
   document.querySelector('.mail')?.classList.toggle('is-selecting', selecting || selected.size > 0);
   const center = (inner) => h('div', { class: 'inbox-card__center' }, inner);
@@ -1077,9 +1273,9 @@ function drawList() {
     return;
   }
 
-  // ----- first paint: skeleton rows that breathe -----
+  // ----- first paint: skeleton rows that breathe (exact final row height) -----
   if (listLoading && !emails.length) {
-    for (let i = 0; i < 7; i++) list.append(skelRow(i));
+    for (let i = 0; i < 9; i++) list.append(skelRow(i));
     cursorIdx = -1;
     return;
   }
@@ -1101,7 +1297,14 @@ function drawList() {
     if (search) {
       list.append(center(h('div', { class: 'empty' }, icon('search'),
         h('div', { class: 'empty__t' }, t('noMatch')),
-        h('div', { class: 'empty__d' }, t('noMatchSub')))));
+        h('div', { class: 'empty__d' }, t('noMatchSub')),
+        h('button', { class: 'btn btn--sm mt-2', onclick: () => { search = ''; const si = document.querySelector('.mail__search'); if (si) si.value = ''; const sc = document.querySelector('.mail__searchclear'); if (sc) sc.hidden = true; emails = []; loadEmails(true); } }, icon('x'), t('searchClear')))));
+    } else if (filter !== 'all') {
+      const fmap = { unread: ['mail', 'emptyUnreadT', 'emptyUnreadD'], starred: ['star', 'emptyStarredT', 'emptyStarredD'], att: ['paperclip', 'emptyAttT', 'emptyAttD'], noted: ['note', 'emptyNotedT', 'emptyNotedD'] };
+      const [icn, tk, dk] = fmap[filter] ?? ['inbox', 'noEmails', 'noEmailsSub'];
+      list.append(center(h('div', { class: 'empty' }, icon(icn),
+        h('div', { class: 'empty__t' }, t(tk)), h('div', { class: 'empty__d' }, t(dk)),
+        h('button', { class: 'btn btn--sm mt-2', onclick: () => { filter = 'all'; filterSig = ''; drawFilters(); drawList(); drawBar(); } }, icon('inbox'), t('filterAll')))));
     } else if (box.startsWith('f:')) {
       list.append(center(h('div', { class: 'empty' }, icon('folder'),
         h('div', { class: 'empty__t' }, t('folderEmpty')), h('div', { class: 'empty__d' }, t('folderEmptySub')))));
@@ -1127,7 +1330,14 @@ function drawList() {
     setTimeout(() => listScroll.classList.remove('animate-in'), 950);
   }
   listScroll.scrollTop = keep;
-  if (newFlashId) setTimeout(() => { newFlashId = null; list.querySelector('.email-row.is-new')?.classList.remove('is-new'); }, 1600);
+  if (anchorId) {
+    const ar = [...listScroll.querySelectorAll('.email-row')].find((r) => r.dataset.id === anchorId);
+    if (ar) {
+      const off = ar.getBoundingClientRect().top - listScroll.getBoundingClientRect().top;
+      listScroll.scrollTop = Math.max(0, listScroll.scrollTop + (off - anchorOff));
+    }
+  }
+  if (newFlashId) setTimeout(() => { newFlashId = null; list.querySelector('.swipe-row.is-new')?.classList.remove('is-new'); }, 1600);
 
   // v3.2.5 — the older-mail sentinel: pages past the first 80 rows load
   // themselves when it scrolls into view (a tap works too — the observer
@@ -1148,16 +1358,39 @@ function drawList() {
   }
 }
 
-// one shimmering placeholder row — the list announces its shape before the
-// data arrives, exactly the way the big clients do
+// one shimmering placeholder row — the list announces its exact shape before
+// the data arrives: same grid areas, same line heights, same fixed row height
+// as a real row, so the swap from skeleton to mail moves nothing at all
 function skelRow(i) {
   const w = [96, 72, 120, 64, 88][i % 5];
   return h('div', { class: 'skel-row', 'aria-hidden': 'true' },
     h('span', { class: 'select-box' }),
     h('span', { class: 'skel skel-row__ava' }),
-    h('span', { class: 'skel', style: { width: `${w}px`, height: '11px' } }),
-    h('span', { class: 'skel skel-row__mid' }),
-    h('span', { class: 'skel', style: { width: '42px', height: '11px' } }));
+    h('span', { class: 'skel-row__line skel-row__line--1' }, h('span', { class: 'skel', style: { width: `${w}px`, height: '11px' } })),
+    h('span', { class: 'skel-row__line skel-row__line--2' },
+      h('span', { class: 'skel', style: { width: `${[36, 52, 44, 60, 40][i % 5]}%`, height: '11px' } }),
+      h('span', { class: 'skel skel-row__inline' })),
+    h('span', { class: 'skel-row__line skel-row__line--3' }, h('span', { class: 'skel', style: { width: `${[62, 80, 70, 54, 74][i % 5]}%`, height: '10px' } })),
+    h('span', { class: 'skel-row__end' }, h('span', { class: 'skel', style: { width: '36px', height: '10px' } })));
+}
+
+// Gmail-style date column: time today, “yesterday”, short date this year,
+// full date before that — cached Intl formatters, one call per row
+const _timeFmt = {};
+function fmtSmart(ts, opts) {
+  const loc = locale();
+  const key = `${loc}|${JSON.stringify(opts)}`;
+  try { return (_timeFmt[key] ||= new Intl.DateTimeFormat(loc, opts)).format(new Date(ts)); } catch { return ''; }
+}
+export function smartTime(ts) {
+  const d = new Date(ts), now = new Date();
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+    return fmtSmart(ts, { hour: '2-digit', minute: '2-digit' });
+  }
+  const yd = new Date(now); yd.setDate(now.getDate() - 1);
+  if (d.getFullYear() === yd.getFullYear() && d.getMonth() === yd.getMonth() && d.getDate() === yd.getDate()) return t('yesterday');
+  if (d.getFullYear() === now.getFullYear()) return fmtSmart(ts, { month: 'short', day: 'numeric' });
+  return fmtSmart(ts, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function emailRow(em) {
@@ -1175,6 +1408,7 @@ function emailRow(em) {
   // answers has_att), not a size guess that flagged heavy letters that
   // carried no files at all
   if (em.has_att) flags.append(h('span', { class: 'flag-clip' }, icon('paperclip')));
+  if (impHas(em.id)) flags.append(h('span', { class: 'flag-imp', title: t('swipeImportant') }, icon('zap')));
 
   // bulk selection machinery only exists where an action can follow — a
   // guest with no star/archive/delete permission reads without checkboxes
@@ -1227,7 +1461,7 @@ function emailRow(em) {
     paint(hints.qaStar);
     vibrate(6);
     api.patch(`/api/emails/${em.id}`, { starred: on })
-      .then(() => { if (box === 'starred') loadEmails(true); })
+      .then(() => { if (box === 'starred' || filter === 'starred') { filterSig = ''; drawFilters(); drawList(); drawBar(); } })
       .catch((err) => { em.starred = on ? 0 : 1; paint(hints.slot); paint(hints.qaStar); toast(errText(err), 'err'); });
   }
   if (qaStar) qaStar.addEventListener('click', (e) => {
@@ -1241,31 +1475,32 @@ function emailRow(em) {
     onclick: (e) => { e.stopPropagation(); vibrate(5); rowMenu(em, e.currentTarget); },
   }, icon('more'));
 
-  // one row, one line — the way a grown-up mail client reads:
-  // [box] [face] Sender  Subject — preview ………………… [flags][star] time
+  // Gmail-style row: [box] [avatar] Sender · date  /  Subject — snippet
+  // the same DOM reads as a 2-line desktop row and a 3-line phone row through
+  // CSS grid areas, so nothing is duplicated and no height ever jumps
   const row = h('div', {
     class: `email-row ${em.is_read ? '' : 'is-unread'} ${selected.has(em.id) ? 'is-selected' : ''}`,
     dataset: { id: em.id },
     onclick: () => {
       if (bulkable && (selecting || selected.size)) { toggleSelect(em.id); return; }
-      cursorIdx = emails.findIndex((x) => x.id === em.id);
+      cursorIdx = visibleEmails().findIndex((x) => x.id === em.id);
       // every email gets its own page — a real route, a real back button
       location.hash = `#/mail/m/${em.id}`;
     },
   },
-    bulkable ? h('span', { class: 'select-box', onclick: (e) => { e.stopPropagation(); toggleSelect(em.id); } }) : null,
+    bulkable ? h('span', { class: 'select-box', role: 'checkbox', 'aria-checked': String(selected.has(em.id)), onclick: (e) => { e.stopPropagation(); toggleSelect(em.id); } }) : null,
     h('span', { class: 'email-row__ava', style: { background: color }, title: bulkable ? t('selHint') : '',
       onclick: (e) => { if (!bulkable) return; e.stopPropagation(); toggleSelect(em.id); } },
       who.slice(0, 1).toUpperCase()),
-    h('span', { class: 'email-row__from' }, outgoing ? `${t('detailsTo')} ${who}` : who),
+    h('span', { class: 'email-row__from', title: outgoing ? `${t('detailsTo')} ${who}` : (em.from_addr || who) }, outgoing ? `${t('detailsTo')} ${who}` : who),
     h('span', { class: 'email-row__mid' },
-      h('span', { class: 'email-row__subj' }, em.subject || '(no subject)'),
+      h('span', { class: 'email-row__subj' }, em.subject || t('noSubject')),
       em.preview ? h('span', { class: 'email-row__sep' }, '—') : '',
       em.preview ? h('span', { class: 'email-row__prev' }, em.preview) : ''),
     h('span', { class: 'email-row__end' },
       flags,
       starSlot,
-      h('span', { class: 'email-row__time' }, timeAgo(em.received_at, t)),
+      h('span', { class: 'email-row__time', title: fmtDate(em.received_at) }, smartTime(em.received_at)),
       kebab),
     qa);
 
@@ -1295,69 +1530,220 @@ function emailRow(em) {
     openCtxMenu(e, em);
   });
 
-  // touch: the Gmail-grade shortcut — flick a row and it acts.
-  // left flick deletes, right flick stars; a gentle push springs back.
-  // (a guest without the permission keeps its flicks inert — spring back)
-  const canSwipeLeft = can('delete');
-  const canSwipeRight = can('star');
-  if (canSwipeLeft || canSwipeRight) {
-  let sx = 0, sy = 0, dx = 0, armed = false, buzzed = false;
+  // touch: swipe actions (v3.3.4 round 4). The row follows the finger, the
+  // action it is about to run is named in colour behind it BEFORE release,
+  // a clear pull past the mark releases it, and a soft pull springs back.
+  // Only the touched row ever moves; vertical scroll cancels the gesture;
+  // one row answers at a time; a second release can never fire twice.
+  if (impHas(em.id)) row.classList.add('is-important');
+  const shellRow = h('div', { class: 'swipe-row' }, swipeLayer('l'), swipeLayer('r'), row);
+  attachSwipe(shellRow, row, em);
+  return shellRow;
+}
+
+// ---------- swipe actions: the layer, the config, the runner ----------
+// physical direction: a finger moving LEFT (dx < 0) slides the row left and
+// exposes the layer on its right (class .swipe-act--l = the left-swipe action).
+const SWIPE_THRESHOLD = 64;
+const SWIPE_META = {
+  archive: { icon: 'archive', tone: 'acc', label: () => t('archiveFolder') },
+  delete: { icon: 'trash', tone: 'danger', label: () => t('delete') },
+  read: { icon: 'eye', tone: 'acc', label: () => t('markRead') },
+  unread: { icon: 'mail', tone: 'acc', label: () => t('markUnread') },
+  star: { icon: 'star', tone: 'warn', label: () => t('star') },
+  unstar: { icon: 'star', tone: 'muted', label: () => t('unstar') },
+  important: { icon: 'zap', tone: 'warn', label: () => t('swipeImportant') },
+};
+function swipeSpec(spec) {
+  if (typeof spec === 'string' && spec.startsWith('folder:')) {
+    const fid = spec.slice(7);
+    const f = folders.find((x) => x.id === fid);
+    return { kind: 'folder', fid, icon: 'folder', tone: 'acc', label: f?.name ?? t('swipeMove') };
+  }
+  const key = SWIPE_META[spec] ? spec : 'delete';
+  const m = SWIPE_META[key];
+  return { kind: key, icon: m.icon, tone: m.tone, label: m.label() };
+}
+function swipeAllowed(kind) {
+  if (kind === 'archive' || kind === 'folder') return can('archive');
+  if (kind === 'delete') return can('delete');
+  if (kind === 'star' || kind === 'unstar') return can('star');
+  if (kind === 'read' || kind === 'unread') return can('read');
+  return true; // important is a local mark
+}
+function swipeLayer(dir) {
+  const spec = dir === 'l' ? swipeLeft : swipeRight;
+  const a = swipeSpec(spec);
+  const on = swipeAllowed(a.kind);
+  return h('div', { class: `swipe-act swipe-act--${dir} swipe-act--${a.tone} ${on ? '' : 'is-off'}`, 'aria-hidden': 'true', dataset: { action: on ? a.kind : '' } },
+    h('span', { class: 'swipe-act__in' }, h('span', { class: 'swipe-act__icn' }, icon(a.icon)), h('span', { class: 'swipe-act__t' }, on ? a.label : '')),
+    h('span', { class: 'swipe-act__hint' }, icon('chevron')));
+}
+
+// only one row may be in motion; a new touch retires the previous one
+let activeSwipe = null;
+function resetSwipe(row, layerL, layerR) {
+  row.style.transition = 'transform .28s var(--spring)'; void row.offsetWidth;
+  row.style.transform = '';
+  row.classList.remove('is-swiping');
+  layerL?.classList.remove('is-ready', 'is-hot');
+  layerR?.classList.remove('is-ready', 'is-hot');
+  setTimeout(() => { if (!row.classList.contains('is-swiping')) row.style.transition = ''; }, 320);
+}
+
+function attachSwipe(shell, row, em) {
+  let sx = 0, sy = 0, dx = 0, armed = false, buzzed = false, lockId = null, done = false;
+  const layerL = shell.querySelector('.swipe-act--l');
+  const layerR = shell.querySelector('.swipe-act--r');
+  const settle = () => {
+    lockId = null;
+    if (activeSwipe && activeSwipe.row === row) activeSwipe = null;
+  };
+  const snapBack = () => {
+    row.style.transition = 'transform .3s var(--spring)';
+    row.style.transform = '';
+    row.classList.remove('is-swiping', 'is-armed');
+    shell.classList.remove('is-swiping');
+    layerL?.classList.remove('is-ready', 'is-hot');
+    layerR?.classList.remove('is-ready', 'is-hot');
+    setTimeout(() => { if (!row.classList.contains('is-swiping')) row.style.transition = ''; }, 320);
+    settle();
+  };
+
   row.addEventListener('touchstart', (e) => {
-    if (selecting || selected.size) return;
+    if (e.touches.length > 1) return;           // pinch/zoom never swipes
+    if (selecting || selected.size || document.querySelector('.modal-back, .menu, .ctxmenu')) return;
     const t0 = e.touches[0];
-    sx = t0.clientX; sy = t0.clientY; dx = 0; armed = false; buzzed = false;
+    sx = t0.clientX; sy = t0.clientY; dx = 0; armed = false; buzzed = false; done = false; lockId = t0.identifier ?? null;
     row.style.transition = 'none';
+    // another row still open or mid-swipe springs back first
+    if (activeSwipe && activeSwipe.row !== row) { activeSwipe.close(); }
+    activeSwipe = { row, close: snapBack };
   }, { passive: true });
+
   row.addEventListener('touchmove', (e) => {
-    if (selecting || selected.size || !sx) return;
-    const t0 = e.touches[0];
+    if (sx === 0 && !armed) return;
+    if (done || !activeSwipe || activeSwipe.row !== row) return;
+    // find our own finger (a second finger touching the screen is ignored)
+    let t0 = e.touches[0];
+    if (lockId != null) { for (const tt of e.touches) if (tt.identifier === lockId) { t0 = tt; break; } }
     const mx = t0.clientX - sx, my = t0.clientY - sy;
     if (!armed) {
-      if (Math.abs(mx) > 9 && Math.abs(mx) > Math.abs(my) * 1.25) armed = true;
-      else if (Math.abs(my) > 9) { sx = 0; return; }   // vertical scroll owns this gesture
-      else return;
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx) * 1.05) { snapBack(); sx = 0; return; } // vertical scroll owns this gesture
+      if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.25) {
+        armed = true;
+        row.classList.add('is-swiping');
+        shell.classList.add('is-swiping');
+      } else return;
     }
-    dx = Math.max(-96, Math.min(96, mx * 0.85));
-    if (dx < 0 && !canSwipeLeft) dx = 0;
-    if (dx > 0 && !canSwipeRight) dx = 0;
+    const dir = mx < 0 ? 'l' : 'r';
+    const layer = dir === 'l' ? layerL : layerR;
+    // an action the credential does not grant keeps the row inert
+    if (!layer || layer.classList.contains('is-off')) { dx = 0; row.style.transform = ''; return; }
+    e.preventDefault?.();
+    dx = Math.max(-140, Math.min(140, mx * 0.9));
     row.style.transform = `translateX(${dx}px)`;
-    if (!buzzed && Math.abs(dx) > 52) { buzzed = true; vibrate(9); }
-    row.classList.toggle('swipe-del', dx < -52);
-    row.classList.toggle('swipe-star', dx > 52);
+    const pass = Math.abs(dx) >= SWIPE_THRESHOLD;
+    layer.classList.toggle('is-ready', pass);
+    row.classList.toggle('is-armed', pass);
+    if (pass && !buzzed) { buzzed = true; vibrate(9); }
   }, { passive: true });
-  const swipeEnd = () => {
-    if (!sx) return;
-    sx = 0;
-    row.classList.remove('swipe-del', 'swipe-star');
-    if (dx < -56 && canSwipeLeft) {
-      vibrate([10, 40, 10]);
-      confirmEmailDelete(1, em.address_id, () => {
-        row.style.transition = 'transform .25s var(--ease), opacity .25s var(--ease)';
-        row.style.transform = 'translateX(-110%)';
-        row.style.opacity = '.25';
-        optimisticDelete(em);
-        setTimeout(() => { row.style.transition = ''; }, 300);
-      });
-    } else if (dx > 56 && canSwipeRight) {
-      vibrate(6);
-      row.style.transition = 'transform .3s var(--spring)';
-      row.style.transform = '';
-      setTimeout(() => { row.style.transition = ''; }, 320);
-      em.starred = em.starred ? 0 : 1;
-      api.patch(`/api/emails/${em.id}`, { starred: !!em.starred })
-        .then(() => { if (box === 'starred') loadEmails(true); })
-        .catch((e2) => { em.starred = em.starred ? 0 : 1; toast(errText(e2), 'err'); });
-    } else {
-      row.style.transition = 'transform .3s var(--spring)';
-      row.style.transform = '';
-      setTimeout(() => { row.style.transition = ''; }, 320);
+
+  const end = async () => {
+    if (sx === 0 && !armed) { settle(); return; }
+    if (done) return;
+    if (activeSwipe && activeSwipe.row !== row) { settle(); return; }
+    const fire = armed && Math.abs(dx) >= SWIPE_THRESHOLD;
+    const dir = dx < 0 ? 'l' : 'r';
+    const layer = dir === 'l' ? layerL : layerR;
+    armed = false;
+    if (!fire || !layer || layer.classList.contains('is-off')) {
+      dx = 0;
+      snapBack();
+      return;
     }
-    dx = 0;
+    done = true;
+    const run = async () => {
+      const spec = dir === 'l' ? swipeLeft : swipeRight;
+      const a = swipeSpec(spec);
+      if (!swipeAllowed(a.kind)) { snapBack(); return; }
+      vibrate([10, 40, 10]);
+      layer.classList.add('is-hot');
+      try {
+        if (a.kind === 'delete') {
+          // slide the row out, then delete with the undo window
+          row.style.transition = 'transform .2s var(--ease), opacity .2s var(--ease)';
+          row.style.transform = `translateX(${dir === 'l' ? -104 : 104}%)`;
+          row.style.opacity = '.15';
+          await new Promise((r) => setTimeout(r, 170));
+          confirmEmailDelete(1, em.address_id, () => optimisticDelete(em));
+        } else if (a.kind === 'archive') {
+          row.style.transition = 'transform .26s var(--spring), opacity .26s var(--ease)';
+          row.style.transform = `translateX(${dir === 'l' ? -104 : 104}%)`;
+          row.style.opacity = '.2';
+          await archiveMail(em, true);
+        } else if (a.kind === 'folder') {
+          const f = folders.find((x) => x.id === a.fid);
+          if (!f) { toast(t('swipeNoFolder'), 'err'); snapBack(); return; }
+          await swipePatch(em, { folder_id: f.id });
+          toast(t('swipeDoneMove').replace('{f}', f.name), 'ok', 1600);
+          if (box === 'inbox' || box.startsWith('f:') || box === 'unread') loadEmails(true);
+          else snapBack();
+        } else if (a.kind === 'important') {
+          const on = impSetOne(em.id, true);
+          row.classList.add('is-important');
+          row.classList.remove('is-flash'); void row.offsetWidth; row.classList.add('is-flash');
+          toast(t('swipeDoneImportant'), 'ok', 1600);
+          snapBack();
+        } else {
+          await mailQuickAction(em, a.kind, row);
+          snapBack();
+        }
+      } catch (err) {
+        toast(errText(err), 'err');
+        snapBack();
+      }
+    };
+    run();
   };
-  row.addEventListener('touchend', swipeEnd, { passive: true });
-  row.addEventListener('touchcancel', swipeEnd, { passive: true });
+  row.addEventListener('touchend', end, { passive: true });
+  row.addEventListener('touchcancel', () => { dx = 0; snapBack(); }, { passive: true });
+}
+
+async function swipePatch(em, patch) {
+  await api.patch(`/api/emails/${em.id}`, patch);
+  Object.assign(em, patch.folder_id !== undefined ? { folder_id: patch.folder_id } : patch);
+  drawSidebar(); drawBar();
+}
+
+// the one-place runner for the quick swipe actions (read/unread/star/important)
+async function mailQuickAction(em, kind, row) {
+  if (kind === 'read' || kind === 'unread') {
+    const on = kind === 'read';
+    em.is_read = on ? 1 : 0;
+    row.classList.toggle('is-unread', !on);
+    drawBar(); drawFilters();
+    try {
+      await api.patch(`/api/emails/${em.id}`, { is_read: on });
+      toast(on ? t('swipeDoneRead') : t('swipeDoneUnread'), 'ok', 1500);
+      if ((box === 'unread' || filter === 'unread') || (sortBy === 'unread' && !on)) loadEmails(true);
+      else drawSidebar();
+    } catch (e) { em.is_read = on ? 0 : 1; row.classList.toggle('is-unread', on); toast(errText(e), 'err'); drawBar(); throw e; }
+    return;
   }
-  return row;
+  if (kind === 'star' || kind === 'unstar') {
+    const on = kind === 'star';
+    const prev = em.starred ? 1 : 0;
+    em.starred = on ? 1 : 0;
+    row.querySelectorAll('.email-row__star, .email-row__qa-star').forEach((s) => s.classList.toggle('is-on', on));
+    drawBar(); drawFilters();
+    try {
+      await api.patch(`/api/emails/${em.id}`, { starred: on });
+      toast(on ? t('swipeDoneStar') : t('unstar'), 'ok', 1500);
+      if (box === 'starred' || filter === 'starred' || sortBy === 'unread') { if (!on && (box === 'starred' || filter === 'starred')) loadEmails(true); else if (on && filter === 'starred') loadEmails(true); }
+      drawSidebar();
+    } catch (e) { em.starred = prev; row.querySelectorAll('.email-row__star, .email-row__qa-star').forEach((s) => s.classList.toggle('is-on', !!prev)); toast(errText(e), 'err'); drawBar(); drawFilters(); }
+  }
 }
 
 function toggleSelect(id) {
@@ -1563,20 +1949,31 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// the account's Archive folder, born on first use — `e` files the letter
-// there in one keystroke, the way the big clients archive
-async function archiveMail(em) {
-  let f = folders.find((x) => x.name === t('archiveFolder'));
+// the account's Archive folder, born on first use — `e` and the archive
+// swipe both file the letter there. The folder is found by any of its
+// names, so switching language never creates a second Archive.
+async function archiveMail(em, quiet = false) {
+  const names = [t('archiveFolder'), 'Archive', 'آرشیو', '归档'];
+  let f = folders.find((x) => names.includes(x.name));
   if (!f) {
     try {
       await api.post('/api/mail-folders', { address_id: state.currentAddressId, name: t('archiveFolder') });
       await loadFolders(true);
-      f = folders.find((x) => x.name === t('archiveFolder'));
-    } catch (e2) { toast(errText(e2), 'err'); return; }
+      f = folders.find((x) => names.includes(x.name));
+    } catch (e2) { toast(errText(e2), 'err'); return false; }
   }
-  if (!f) return;
-  await moveMail(em, f.id);
-  toast(t('archivedToast'), 'ok', 1400);
+  if (!f) return false;
+  try {
+    await api.patch(`/api/emails/${em.id}`, { folder_id: f.id });
+    em.folder_id = f.id;
+  } catch (e3) { toast(errText(e3), 'err'); return false; }
+  if (!quiet) vibrate(6);
+  toast(t('archivedToast'), 'ok', 1800);
+  // an inbox view no longer holds the letter — repaint; another cut keeps it
+  if (box === 'inbox' || box === 'unread' || box.startsWith('f:')) loadEmails(true);
+  else drawList();
+  drawSidebar(); drawBar();
+  return true;
 }
 
 // the shortcut sheet — every key the panel answers to, one dialog
@@ -1628,9 +2025,14 @@ async function renderReader(root, id) {
   const stale = () => seq !== readerSeq || !wrap.isConnected;
   const wrap = h('div', { class: 'reader' });
   root.append(wrap);
+  // skeleton reserves the top bar and card head too — the old 2-line sketch
+  // made the whole card jump down when the real reader mounted
+  wrap.append(h('div', { class: 'reader__top' },
+    h('span', { class: 'skel', style: { height: '34px', width: '104px', borderRadius: '999px' } })));
   wrap.append(h('div', { class: 'reader__card glass card', style: { padding: '18px' } },
-    h('div', { class: 'skel', style: { height: '26px', width: '55%' } }),
-    h('div', { class: 'skel mt-2', style: { height: '220px' } })));
+    h('div', { class: 'skel', style: { height: '22px', width: '55%' } }),
+    h('div', { class: 'skel mt-2', style: { height: '14px', width: '38%' } }),
+    h('div', { class: 'skel mt-2', style: { height: '300px' } })));
 
   let r;
   try { r = await api.get(`/api/emails/${id}`); }
@@ -1781,11 +2183,11 @@ async function drawReader(wrap, r) {
     h('span', { class: 'avatar', style: { background: avatarColor(em.from_addr), width: '38px', height: '38px', borderRadius: '12px' } }, (em.from_name || em.from_addr).slice(0, 1).toUpperCase()),
     h('div', { class: 'grow' },
       h('div', { style: { fontWeight: 700, fontSize: '13px' } }, em.from_name ? `${em.from_name} · ${em.from_addr}` : em.from_addr),
-      h('div', { class: 'small muted' }, `${t('to')} ${em.to_addr} — ${new Date(em.received_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-GB')}`)),
+      h('div', { class: 'small muted' }, `${t('to')} ${em.to_addr} — ${new Date(em.received_at).toLocaleString(locale())}`)),
     actions);
 
   card.append(h('div', { class: 'viewer__head' },
-    h('h2', { class: 'viewer__subj reader__subj' }, em.subject || '(no subject)'),
+    h('h2', { class: 'viewer__subj reader__subj' }, em.subject || t('noSubject')),
     meta));
 
   // attachments (above body, mail-client style) — v3.2.2: the full studio.
@@ -1850,6 +2252,7 @@ async function drawReader(wrap, r) {
       `<body>${doc.body.innerHTML}</body></html>`);
     f.addEventListener('load', () => {
       try {
+        dressFrame(f);
         const d = f.contentDocument;
         if (!d) return;
         const hh = Math.max(d.documentElement?.scrollHeight ?? 0, d.body?.scrollHeight ?? 0);
@@ -1928,7 +2331,7 @@ function buildMailx(r, em) {
   const outgoing = em.direction === 'out';
   addRow(t('detailsFrom'), outgoing ? em.from_addr : (em.from_name ? `${em.from_name} — ${em.from_addr}` : em.from_addr));
   addRow(t('detailsTo'), em.to_addr);
-  addRow(t('detailsDate'), new Date(em.received_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-GB'));
+  addRow(t('detailsDate'), new Date(em.received_at).toLocaleString(locale()));
   addRow(t('detailsSize'), fmtBytes(em.size ?? 0), false);
   if (outgoing && em.provider) addRow(t('detailsVia'), em.provider);
 
@@ -2004,7 +2407,7 @@ function buildAttArea(atts) {
 
   const head = h('div', { class: 'atts__head' },
     icon('paperclip'),
-    h('b', {}, `${t('attachTitle')} · ${lang === 'fa' ? String(atts.length).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : atts.length}`));
+    h('b', {}, `${t('attachTitle')} · ${fmtNum(atts.length)}`));
 
   const grid = h('div', { class: 'atts__grid' });
   const imageIdx = (a) => images.indexOf(a);
@@ -2021,7 +2424,7 @@ function buildAttArea(atts) {
     }
     if (kind === 'image') {
       const card = h('button', { class: 'att-card att-card--img', title: name, onclick: () => { vibrate(5); openLightbox(images, imageIdx(a)); } },
-        h('img', { class: 'att-card__thumb', src: attUrl(a, 'inline'), alt: name, loading: 'lazy', draggable: 'false' }),
+        h('img', { class: 'att-card__thumb', src: attUrl(a, 'inline'), alt: name, loading: 'lazy', decoding: 'async', width: '128', height: '76', draggable: 'false' }),
         h('span', { class: 'att-card__meta' }, h('b', {}, name), h('span', { class: 'faint small' }, fmtBytes(a.size ?? 0))));
       grid.append(card);
       continue;
@@ -2127,7 +2530,7 @@ function openLightbox(images, at) {
   const strip = h('div', { class: 'lightbox__strip', role: 'tablist', 'aria-label': t('attachTitle') });
   images.forEach((im, i) => {
     const th = h('button', { class: 'lightbox__thumb', tabindex: '-1', 'aria-label': String(i + 1) },
-      h('img', { src: attUrl(im, 'inline'), alt: '', loading: 'lazy', draggable: 'false' }));
+      h('img', { src: attUrl(im, 'inline'), alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }));
     th.addEventListener('click', (e) => { e.stopPropagation(); idx = i; paint(); vibrate(3); });
     strip.append(th);
   });
@@ -2458,7 +2861,7 @@ function faClock(sec) {
   sec = Math.max(0, Math.floor(sec));
   const m = Math.floor(sec / 60), s = sec % 60;
   const raw = `${m}:${String(s).padStart(2, '0')}`;
-  return lang === 'fa' ? raw.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : raw;
+  return fmtNum(raw);
 }
 
 async function openFileViewer(a, kind) {
@@ -2630,10 +3033,30 @@ export async function openCompose(prefill = {}) {
     // the text, prefixed line by line, ready under the cursor
     const q = String(prefill.quote.text ?? '');
     if (q.trim()) {
-      const head = `${t('quoteHead')} ${prefill.quote.from} (${new Date(prefill.quote.date ?? Date.now()).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-GB')}):`;
+      const head = `${t('quoteHead')} ${prefill.quote.from} (${new Date(prefill.quote.date ?? Date.now()).toLocaleString(locale())}):`;
       body.value = `\n\n${head}\n${q.split('\n').map((l) => `> ${l}`).join('\n')}`;
     }
   }
+  // a desktop-only resize grip on the composer body: dragging it changes the
+  // writing area height; the pointer wears the resize-y face over the grip
+  const bodyGrip = h('span', { class: 'compose__grip', 'data-cur': 'resize-y', title: t('composeResize'), 'aria-hidden': 'true' },
+    h('i'), h('i'), h('i'));
+  let gripY = 0, gripH = 0, gripOn = false;
+  bodyGrip.addEventListener('pointerdown', (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    gripOn = true; gripY = e.clientY; gripH = body.getBoundingClientRect().height;
+    try { bodyGrip.setPointerCapture(e.pointerId); } catch { /* old */ }
+    e.preventDefault();
+  });
+  bodyGrip.addEventListener('pointermove', (e) => {
+    if (!gripOn) return;
+    const h2 = Math.max(130, Math.min(320, gripH + (e.clientY - gripY)));
+    body.style.height = `${h2}px`;
+  });
+  const gripEnd = () => { gripOn = false; };
+  bodyGrip.addEventListener('pointerup', gripEnd);
+  bodyGrip.addEventListener('pointercancel', gripEnd);
+
   const toErr = h('div', { class: 'compose__err hidden' }, icon('x'), h('span', {}, ''));
   // v3.3.2 — the From row gets its own honest error line, and the registered
   // domains sit under the picker in plain sight
@@ -2662,10 +3085,15 @@ export async function openCompose(prefill = {}) {
   };
 
   // ---------- attachments — files and images ride along ----------
-  const atts = []; // { name, type, b64 (dataURL), size, isImg }
+  // v3.3.4 round 4 — every file carries its own live upload state: ready →
+  // uploading with a real percent from the request's upload progress → done,
+  // or error with a retry key. Cancelling aborts the live request.
+  const atts = []; // { name, type, b64 (dataURL), size, isImg, status, pct }
   const attList = h('div', { class: 'compose__atts', 'aria-label': t('attachTitle') });
   const fileInput = h('input', { type: 'file', multiple: true, style: { display: 'none' }, accept: '*/*' });
   let meterEl = null; // the letter's total attachment meter (v3.2.2)
+  let xhr = null;     // the live send request — cancel aborts it
+  let sending = false;
 
   const totalB64 = () => atts.reduce((n, a) => n + (a.b64.split(',')[1]?.length ?? 0), 0);
 
@@ -2686,17 +3114,32 @@ export async function openCompose(prefill = {}) {
     if (!atts.length) { attList.style.display = 'none'; drawMeter(); return; }
     attList.style.display = '';
     for (const a of atts) {
-      const chip = h('div', { class: `att-chip--new ${a.isImg ? 'has-thumb' : ''}` },
+      const st = a.status || 'ready';
+      let progFill = null, progPct = null;
+      const chip = h('div', { class: `att-chip--new ${a.isImg ? 'has-thumb' : ''} is-${st}` },
         a.isImg
           ? h('span', { class: 'att-chip__thumb', style: { backgroundImage: `url(${a.b64})` } }, '')
-          : h('span', { class: 'att-chip__glyph' }, icon('paperclip')),
+          : h('span', { class: 'att-chip__glyph' }, icon(st === 'error' ? 'info' : 'paperclip')),
         h('span', { class: 'att-chip__meta' },
           h('b', {}, a.name.length > 28 ? `${a.name.slice(0, 26)}…` : a.name),
-          h('span', { class: 'faint' }, fmtBytes(a.size))),
-        h('button', {
-          class: 'att-chip__x', title: t('attachRemove'), 'aria-label': t('attachRemove'),
-          onclick: () => { atts.splice(atts.indexOf(a), 1); drawAtts(); vibrate(5); },
-        }, icon('x')));
+          st === 'uploading'
+            ? (progFill = h('span', { class: 'att-chip__fill', style: { width: `${Math.round(a.pct || 0)}%` } }),
+               progPct = h('span', { class: 'att-chip__pct mono' }, `${Math.round(a.pct || 0)}%`),
+               h('span', { class: 'att-chip__prog' }, h('span', { class: 'att-chip__rail' }, progFill), progPct))
+            : st === 'error'
+              ? h('span', { class: 'att-chip__err' }, icon('info'), t('attachUploadFail'))
+              : st === 'done'
+                ? h('span', { class: 'att-chip__ok' }, icon('check'), `${fmtBytes(a.size)}`)
+                : h('span', { class: 'faint' }, fmtBytes(a.size))),
+        st === 'uploading'
+          ? h('button', { class: 'att-chip__x', title: t('attachRemove'), 'aria-label': t('attachRemove'), onclick: () => { a._cancelled = true; try { xhr?.abort(); } catch { /* gone */ } } }, icon('x'))
+          : st === 'error'
+            ? h('button', { class: 'btn btn--sm btn--ghost att-chip__retry', onclick: () => retryUpload() }, icon('refresh'), h('span', {}, t('retry')))
+            : h('button', {
+                class: 'att-chip__x', title: t('attachRemove'), 'aria-label': t('attachRemove'),
+                onclick: () => { if (sending) return; atts.splice(atts.indexOf(a), 1); drawAtts(); vibrate(5); },
+              }, icon('x')));
+      a._fill = progFill; a._pct = progPct;
       attList.append(chip);
     }
     if (!meterEl) {
@@ -2708,6 +3151,7 @@ export async function openCompose(prefill = {}) {
   }
 
   async function addFiles(list) {
+    if (sending) return;
     for (const f of Array.from(list ?? [])) {
       if (atts.length >= ATT_MAX_COUNT) { toast(t('attachCountMax').replace('{n}', String(ATT_MAX_COUNT)), 'err'); break; }
       try {
@@ -2716,7 +3160,7 @@ export async function openCompose(prefill = {}) {
         if (!b64) continue;
         if (b64.length > ATT_MAX_B64) { toast(t('attachTooBig').replace('{n}', f.name), 'err'); continue; }
         if (totalB64() + b64.length > ATT_MAX_TOTAL_B64) { toast(t('attachTotalMax'), 'err'); break; }
-        atts.push({ name: f.name || 'file', type: f.type || 'application/octet-stream', b64: url, size: f.size || Math.floor(b64.length * .75), isImg: /^image\//.test(f.type) });
+        atts.push({ name: f.name || 'file', type: f.type || 'application/octet-stream', b64: url, size: f.size || Math.floor(b64.length * .75), isImg: /^image\//.test(f.type), status: 'ready', pct: 0 });
       } catch { /* unreadable file — skip it */ }
     }
     drawAtts();
@@ -2749,7 +3193,7 @@ export async function openCompose(prefill = {}) {
   bccIn.addEventListener('input', saveDraft);
 
   // the body grows with the message, up to a sane ceiling
-  const grow = () => { body.style.height = 'auto'; body.style.height = `${Math.min(380, Math.max(170, body.scrollHeight))}px`; };
+  const grow = () => { body.style.height = 'auto'; body.style.height = `${Math.min(300, Math.max(140, body.scrollHeight))}px`; };
   body.addEventListener('input', () => { grow(); saveDraft(); });
   setTimeout(grow, 0);
 
@@ -2825,14 +3269,15 @@ export async function openCompose(prefill = {}) {
         ...(fromNote ? [fromNote] : []),
         h('div', { class: 'compose__line' },
           h('span', { class: 'compose__k' }, t('to_')),
-          h('div', { class: 'compose__v' }, to, ccBtn, toErr)),
+          h('div', { class: 'compose__v compose__toRow' }, to, ccBtn, toErr)),
         ccRow,
         bccRow,
         h('div', { class: 'compose__line' },
           h('span', { class: 'compose__k' }, t('subject')),
-          subj),
+          h('div', { class: 'compose__v' }, subj)),
         attList,
         body,
+        bodyGrip,
         fileInput),
     ],
     footer: [
@@ -2862,6 +3307,7 @@ export async function openCompose(prefill = {}) {
     ],
   });
 
+  vibrate(6);
   const send = async () => {
     const fromAddr = state.addresses.find((a) => a.id === fromSel.value);
     // v3.3.2 — the gate is the server's word too: a sender whose domain no
@@ -2892,38 +3338,122 @@ export async function openCompose(prefill = {}) {
       (badCc ? ccIn : badBcc ? bccIn : badTo ? to : body).focus();
       return;
     }
+    if (sending) return;   // the send waits for the live upload to finish
     toErr.classList.add('hidden');
     btn.disabled = true;
+    vibrate(14);
+    // v3.3.4 round 4.1 — the live percent never spins: a still rail and a
+    // fixed-width number slot, with no rotating glyph beside or around it
     clear(btn);
-    btn.append(h('span', { class: 'spin spin--inline' }, icon('refresh')), h('span', {}, t('sending')));
+    btn.append(
+      h('span', { class: 'compose__sendprog' },
+        h('span', { class: 'compose__sendrail', 'aria-hidden': 'true' }, h('i', { class: 'compose__sendfill' })),
+        h('span', { class: 'compose__sendpct' }, '0%')));
     island.sending();   // the island takes the news from here on
+    sending = true;
+    for (const a of atts) { a.status = 'uploading'; a.pct = 0; }
+    drawAtts();
     try {
-      const r = await api.post('/api/emails/send', {
+      const r = await sendViaXhr({
         from_address_id: fromSel.value, to: toVal, subject: subj.value, text: body.value,
         ...(viaSel && viaSel.value ? { identity_id: viaSel.value } : {}),
         ...(ccRow.style.display !== 'none' && ccIn.value.trim() ? { cc: ccIn.value } : {}),
         ...(bccRow.style.display !== 'none' && bccIn.value.trim() ? { bcc: bccIn.value } : {}),
         attachments: atts.map((a) => ({ filename: a.name, content_type: a.type, content_b64: a.b64 })),
       });
+      sending = false;
+      for (const a of atts) { a.status = 'done'; a.pct = 100; }
       localStorage.removeItem(DRAFT_KEY);
+      vibrate([10, 40, 10, 40, 18]);
       island.sent(r.id ?? '', toVal);
-      if (atts.length) toast(t('attachSent').replace('{n}', lang === 'fa' ? String(atts.length).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(atts.length)), 'ok', 2600);
+      if (atts.length) toast(t('attachSent').replace('{n}', fmtNum(atts.length)), 'ok', 2600);
       m.close();
       // the sent mail joins the account immediately — the list tells the truth
       window.dispatchEvent(new CustomEvent('cmail:refresh-mail'));
     } catch (e) {
+      sending = false;
       island.hide();
-      // the server's domain verdict lands next to the picker it belongs to
-      if (e?.code === 'domain_not_sending') {
-        fromErr.querySelector('span').textContent = e.detail ? `${t('domainNotSending')} (${String(e.detail).slice(0, 100)})` : t('domainNotSending');
-        fromErr.classList.remove('hidden');
+      const aborted = e?.code === 'aborted';
+      // the live request ended early: files go back to ready on a cancel,
+      // and wear an honest error + retry key on a real failure
+      // a file removed with its × mid-upload leaves the list completely
+      if (aborted) for (let i = atts.length - 1; i >= 0; i--) if (atts[i]._cancelled) atts.splice(i, 1);
+      for (const a of atts) {
+        if (a.status === 'uploading' || a.status === 'done') a.status = aborted ? 'ready' : 'error';
+        if (aborted) a.pct = 0;
       }
-      toast(errText(e), 'err');
+      drawAtts();
+      if (aborted) {
+        toast(t('cancel'), 'info', 1200);
+      } else {
+        // the server's domain verdict lands next to the picker it belongs to
+        if (e?.code === 'domain_not_sending') {
+          fromErr.querySelector('span').textContent = e.detail ? `${t('domainNotSending')} (${String(e.detail).slice(0, 100)})` : t('domainNotSending');
+          fromErr.classList.remove('hidden');
+        }
+        toast(errText(e), 'err');
+      }
       btn.disabled = false;
       clear(btn);
       btn.append(icon('send'), h('span', {}, t('send')));
     }
   };
+  // the send rides one real XHR so the upload has a real byte meter: each
+  // attachment's share of the request body maps to its own percentage, and
+  // the live request is kept so Cancel can abort it.
+  function sendViaXhr(payload) {
+    return new Promise((resolve, reject) => {
+      const bodyStr = JSON.stringify(payload);
+      const spans = [];
+      let pos = 0;
+      for (const a of atts) {
+        const needle = `"content_b64":"${a.b64}"`;
+        let idx = bodyStr.indexOf(needle, pos);
+        if (idx < 0) idx = pos;
+        spans.push({ a, start: idx, end: idx + needle.length });
+        pos = idx + needle.length;
+      }
+      const tick = (loaded) => {
+        for (const sp of spans) {
+          const span = Math.max(1, sp.end - sp.start);
+          const pct = Math.max(0, Math.min(100, ((loaded - sp.start) / span) * 100));
+          sp.a.pct = pct;
+          if (sp.a._fill) sp.a._fill.style.width = `${Math.round(pct)}%`;
+          if (sp.a._pct) sp.a._pct.textContent = `${Math.round(pct)}%`;
+        }
+        const all = `${Math.round((loaded / Math.max(1, bodyStr.length)) * 100)}%`;
+        const l = btn.querySelector('.compose__sendpct');
+        if (l) l.textContent = all;
+        const f = btn.querySelector('.compose__sendfill');
+        if (f) f.style.width = all;
+      };
+      const x = new XMLHttpRequest();
+      xhr = x;
+      x.open('POST', '/api/emails/send', true);
+      x.withCredentials = true;
+      x.setRequestHeader('content-type', 'application/json');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) tick(e.loaded); };
+      x.onload = () => {
+        if (xhr === x) xhr = null;
+        let data = null;
+        try { data = JSON.parse(x.responseText); } catch { data = null; }
+        if (x.status >= 200 && x.status < 300 && data && data.ok !== false) { tick(bodyStr.length); resolve(data || { ok: true }); return; }
+        const err = new Error(data?.error || `HTTP ${x.status}`);
+        err.code = data?.error || 'http_error';
+        err.detail = data?.detail;
+        reject(err);
+      };
+      x.onerror = () => { if (xhr === x) xhr = null; const err = new Error('network'); err.code = 'network'; reject(err); };
+      x.onabort = () => { if (xhr === x) xhr = null; const err = new Error('aborted'); err.code = 'aborted'; reject(err); };
+      x.send(bodyStr);
+    });
+  }
+  function retryUpload() {
+    if (sending) return;
+    for (const a of atts) { if (a.status === 'error') { a.status = 'ready'; a.pct = 0; } }
+    drawAtts();
+    send();
+  }
   btn.addEventListener('click', send);
   // the big clients let you fire with the keyboard — Ctrl/Command + Enter
   const keysend = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } };

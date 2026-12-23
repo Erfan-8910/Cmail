@@ -15,6 +15,9 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="64x64" href="assets/img/favicon-64.png" />
   <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png" />
+  <!-- v3.3.4 — apply saved language/direction, theme, accent and Simple mode
+       before the first paint (no whole-page RTL→LTR flip after boot) -->
+  <script src="assets/js/boot.js?v=__CM_VER__"></script>
   <link rel="stylesheet" href="assets/css/app.css?v=__CM_VER__" />
 </head>
 <body>
@@ -26,7 +29,7 @@
     <a class="pillbar__brand" href="#/mail">
       <img class="pillbar__logo" src="assets/img/icon-white.png" alt="Cmail" />
       <span class="pillbar__name">Cmail</span>
-      <span class="pillbar__ver" id="pb-ver">3.3.2</span>
+      <span class="pillbar__ver" id="pb-ver">3.3.4</span>
     </a>
     <nav class="pillbar__nav" id="pb-nav" aria-label="main"></nav>
     <div class="pillbar__end" id="pb-end"></div>

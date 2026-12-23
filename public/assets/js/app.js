@@ -1,6 +1,6 @@
 // Cmail — app shell: boot, router, floating pill navigation + account switcher
 import { api, state, errText } from './api.js';
-import { t, setLang, lang, nextLang } from './i18n.js';
+import { t, setLang, lang, nextLang, fmtNum } from './i18n.js';
 import { h, clear, icon, toast, vibrate, avatarColor, closeAllOverlays, confirmBox, copyText, shareFrozen, shareUnfrozen } from './ui.js';
 import * as island from './island.js';
 import { openCmdk, closeCmdk, cmdkIsOpen, cmdkKey } from './cmdk.js';
@@ -18,6 +18,8 @@ import { lockNow, maybeLock, isLocked, forceLockUI } from './lockscreen.js';
 import { initNotifications, showMailNotification } from './notify.js';
 import { bellButton, stopBell } from './bell.js';
 import { applyCursor, applyCursorSize, installCursorStates } from './cursors.js';
+import { initPerf, isLite } from './perf.js';
+import { showIntro } from './intro.js';
 
 const app = document.getElementById('app');
 const pillbar = document.getElementById('pillbar');
@@ -26,6 +28,8 @@ const pbEnd = document.getElementById('pb-end');
 const pbVer = document.getElementById('pb-ver');
 const tabbar = document.getElementById('tabbar');
 const tabbarIn = document.getElementById('tabbar-in');
+// language switch from Settings keeps the scroll position (no jump)
+let keepScrollUntil = 0;
 
 // ---------- routing ----------
 const routes = {
@@ -57,6 +61,7 @@ function currentRoute() {
 // succession only the newest render may touch the screen; the stale one
 // bails at its next await instead of painting two sections at once
 let routeSeq = 0;
+let meAt = 0;
 
 async function route() {
   const seq = ++routeSeq;
@@ -69,15 +74,21 @@ async function route() {
   closeAllOverlays();
   if (cmdkIsOpen()) closeCmdk();
 
+  // v3.3.4 round 4 — a new page never keeps the old page's drawer state
+  document.body.classList.remove('has-drawer', 'app-full');
+
   // fetch system status (may be offline); always fresh on gate entry
   if (!state.setup || page === 'status' || page === 'login') {
     try { state.setup = await api.get('/api/setup/status'); }
     catch { if (!state.setup) state.setup = null; }
     if (stale()) return;
     // the status endpoint self-heals the single user's admin role — pick up
-    // the fresh role right away so admin surfaces unlock without a re-login
-    if (state.setup && state.user) {
-      try { const me = await api.get('/api/auth/me'); if (me?.user) state.user = me.user; } catch { /* */ }
+    // the fresh role right away so admin surfaces unlock without a re-login.
+    // v3.3.4 round 4 — the boot already asked /me a moment ago; asking again
+    // on the very first route was one extra round trip before the bar and
+    // the page could paint (the "bar arrives late and jumps in" report)
+    if (state.setup && state.user && Date.now() - meAt > 5000) {
+      try { const me = await api.get('/api/auth/me'); if (me?.user) state.user = me.user; meAt = Date.now(); saveShellHint(); } catch { /* */ }
       if (stale()) return;
     }
   }
@@ -120,7 +131,7 @@ async function route() {
   renderShell(page, authView);
   if (stale()) return;
   clear(app);
-  window.scrollTo({ top: 0 });
+  if (performance.now() > keepScrollUntil) window.scrollTo({ top: 0 });
 
   // a share guest gets no admin alerts — its own island lives above the page
   const alertHost = document.getElementById('sysalert');
@@ -164,17 +175,53 @@ async function route() {
     return;
   }
 
-  app.className = 'view';
   const view = routes[page] ?? renderMail;
   try {
-    await view(app, currentRoute().arg);
+    await runMainView(view, currentRoute().arg, stale);
   } catch (e) {
     if (stale()) return;
     if (e.code === 'unauthorized') return;
     toast(errText(e), 'err');
     app.append(h('div', { class: 'empty' }, h('div', { class: 'empty__t' }, t('error')), h('div', { class: 'empty__d' }, e.message ?? '')));
   }
-  if (!stale()) slideGlider();
+}
+
+// ---------- page transitions (v3.3.4 field round 3) ----------
+// Native View Transitions where supported — one cross-fade of the room;
+// transform/opacity entrance as the fallback. Skipped in Simple mode and
+// when the system asks for reduced motion. The view's synchronous shell
+// (skeleton included) mounts inside the transition so the new page never
+// flashes empty.
+function viewTransitionAllowed() {
+  try {
+    if (isLite()) return false;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    return typeof document.startViewTransition === 'function';
+  } catch { return false; }
+}
+
+async function runMainView(view, arg, stale) {
+  let rendered = null;
+  const mount = () => {
+    clear(app);
+    if (performance.now() > keepScrollUntil) window.scrollTo({ top: 0 });
+    app.className = 'view';
+    rendered = view(app, arg); // sync part paints the reserved shell at once
+  };
+  if (viewTransitionAllowed()) {
+    try {
+      const vt = document.startViewTransition(mount);
+      await vt.updateCallbackDone;
+    } catch { if (!rendered) mount(); }
+  } else {
+    mount();
+  }
+  if (!stale()) {
+    app.classList.remove('view-in');
+    requestAnimationFrame(() => app.classList.add('view-in'));
+  }
+  if (rendered) await rendered;
+  if (!stale()) { slideGlider(); slideTabGlider(); }
 }
 
 // ---------- 404 — the page that admits the URL went nowhere ----------
@@ -225,56 +272,110 @@ function tabItems() {
   ];
 }
 
-function renderShell(page, authView) {
-  [pillbar, tabbar].forEach((el) => { el.hidden = authView; });
-  document.body.classList.toggle('is-auth', authView);
-  if (authView) return;
+// v3.3.4 field round 4 — the shell is built ONCE and then only synced in
+// place. Rebuilding the pills on every route used to redraw the whole bar
+// (glider re-placed, lock slot re-appended, avatar re-created) and made the
+// top bar visibly jump between pages. Every control keeps a fixed size and
+// nowrap text, so a counter or an icon can never change the bar's height.
+let shellLang = '';
+let shellRole = '';
+let shellPills = new Map();
+let shellTabs = new Map();
+let shellThemeBtn = null;
 
-  // version chip lives on the brand — refresh it from the server status
-  if (pbVer && state.setup?.version) pbVer.textContent = state.setup.version.split('.').slice(0, 2).join('.');
+function saveShellHint() {
+  // last-known shell facts — lets the bar paint on the very first frame of
+  // the next visit instead of popping in after the network answers. No
+  // secret lives here: only the role, the name, two booleans and a count.
+  try {
+    if (state.user && state.user.role !== 'share') {
+      localStorage.setItem('cmail_shell', JSON.stringify({
+        role: state.user.role, username: state.user.username,
+        totp: !!state.user.totp_enabled, lockMode: state.lockMode || 'totp', unread: state.unread || 0,
+      }));
+    } else localStorage.removeItem('cmail_shell');
+  } catch { /* private mode */ }
+}
 
-  // ----- page pills -----
-  clear(pbNav);
-  for (const it of navItems()) {
-    pbNav.append(h('a', {
-      class: `pill-nav ${page === it.key ? 'is-on' : ''}`,
-      href: it.href,
-      dataset: { nav: it.key },
-    }, icon(it.icon), h('span', {}, it.label), it.key === 'mail' ? h('span', { class: 'badge', id: 'pill-unread', style: { display: state.unread > 0 ? '' : 'none' } }, state.unread > 99 ? '99+' : String(state.unread)) : ''));
+function syncAvatarLetter() {
+  const av = document.getElementById('acct-avatar');
+  if (av) av.textContent = activeAvatarLetter();
+}
+
+function paintUnread() {
+  const show = state.unread > 0;
+  const txt = state.unread > 99 ? '99+' : String(state.unread);
+  for (const id of ['pill-unread', 'tab-unread']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.textContent = txt;
+    // the slot keeps its width whether or not the badge shows — hiding it
+    // with display:none used to shrink the pill and slide the glider
+    el.classList.toggle('is-off', !show);
+    el.style.display = '';
   }
-  // the glass indicator that glides under the active pill
-  pbNav.append(h('span', { class: 'pill-glider', id: 'pill-glider', 'aria-hidden': 'true' }));
-  requestAnimationFrame(() => slideGlider(true));
+}
 
-  // ----- end controls: search · theme · language · lock · account -----
-  clear(pbEnd);
+function buildShell() {
+  clear(pbNav); clear(pbEnd); clear(tabbarIn);
+  shellPills = new Map(); shellTabs = new Map();
+  for (const it of navItems()) {
+    const a = h('a', { class: 'pill-nav', href: it.href, dataset: { nav: it.key } },
+      icon(it.icon), h('span', { class: 'pill-nav__t' }, it.label),
+      it.key === 'mail' ? h('span', { class: 'badge is-off', id: 'pill-unread' }, '0') : '');
+    shellPills.set(it.key, a);
+    pbNav.append(a);
+  }
+  pbNav.append(h('span', { class: 'pill-glider', id: 'pill-glider', 'aria-hidden': 'true' }));
+
+  shellThemeBtn = h('button', {
+    class: 'icon-btn', title: t('theme'), 'aria-label': t('theme'),
+    onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
+  }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'));
   pbEnd.append(
     h('button', { class: 'spot-pill', title: t('searchMail'), 'aria-label': t('searchMail'), onclick: () => openCmdk() },
       icon('search'), h('span', { class: 't' }, t('searchMail')), h('kbd', { class: 'kbd' }, isMac() ? '⌘K' : 'Ctrl K')),
     h('span', { class: 'pillbar__sep' }),
-    h('button', { class: 'icon-btn', title: t('theme'), 'aria-label': t('theme'), onclick: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')),
+    shellThemeBtn,
     h('button', { class: 'icon-btn', title: t('language'), 'aria-label': t('language'), onclick: () => { setLang(nextLang()); route(); } }, icon('globe')),
   );
-  // the padlock that really locks the panel — visible for the owner when the
-  // second factor is on (default mode) or whenever the password mode is picked
-  refreshLockBadge();
   // v3.2.8 — the admin bell: one glass bell for the system's own news
-  // (letters in, temp sweeps, retention, the disk). The owner's eyes only;
-  // guests and members never see it, and it carries its own poll.
   if (state.user?.role === 'admin') pbEnd.append(bellButton());
   const userWrap = h('div', { style: { position: 'relative', display: 'inline-flex' } });
   userWrap.append(h('button', { class: 'avatar', id: 'acct-avatar', 'aria-label': t('account'), title: t('account'), onclick: (e) => { e.stopPropagation(); openSwitcher(userWrap); } }, activeAvatarLetter()));
   pbEnd.append(userWrap);
 
-  // ----- mobile tabbar -----
-  clear(tabbarIn);
   for (const it of tabItems()) {
-    tabbarIn.append(h('a', {
-      class: `tab ${page === it.key ? 'is-on' : ''}`,
-      href: `#/${it.key}`,
-      dataset: { tab: it.key },
-    }, icon(it.icon), h('span', {}, it.label), it.key === 'mail' ? h('span', { class: 'badge', id: 'tab-unread', style: { display: state.unread > 0 ? '' : 'none' } }, state.unread > 99 ? '99+' : String(state.unread)) : ''));
+    const a = h('a', { class: 'tab', href: `#/${it.key}`, dataset: { tab: it.key } },
+      icon(it.icon), h('span', { class: 'tab__t' }, it.label),
+      it.key === 'mail' ? h('span', { class: 'badge is-off', id: 'tab-unread' }, '0') : '');
+    shellTabs.set(it.key, a);
+    tabbarIn.append(a);
   }
+  tabbarIn.append(h('span', { class: 'tab-glider', id: 'tab-glider', 'aria-hidden': 'true' }));
+  shellLang = lang; shellRole = state.user?.role ?? '';
+  paintUnread();
+}
+
+function renderShell(page, authView) {
+  [pillbar, tabbar].forEach((el) => { el.hidden = authView; });
+  document.body.classList.toggle('is-auth', authView);
+  if (authView) return;
+
+  // rebuild only when the language or the role changed (logout → login as
+  // another role); every plain route change syncs the existing DOM instead
+  if (!shellPills.size || shellLang !== lang || shellRole !== (state.user?.role ?? '')) buildShell();
+  // version chip lives on the brand — the full version, so it never shrinks
+  // from “3.3.4” to “3.3” after boot (that shrink shifted the whole bar)
+  if (pbVer && state.setup?.version) pbVer.textContent = state.setup.version;
+  for (const [key, el] of shellPills) el.classList.toggle('is-on', page === key);
+  for (const [key, el] of shellTabs) el.classList.toggle('is-on', page === key);
+  // the padlock that really locks the panel — visible for the owner when the
+  // second factor is on (default mode) or whenever the password mode is picked
+  refreshLockBadge();
+  syncAvatarLetter();
+  if (shellThemeBtn) shellThemeBtn.innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon').innerHTML;
+  requestAnimationFrame(() => { slideGlider(true); slideTabGlider(true); });
 }
 
 function isMac() { return /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent); }
@@ -321,9 +422,7 @@ function dhms(ms) {
   const h = String(Math.floor((s % 86400) / 3600)).padStart(2, '0');
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
-  return lang === 'fa'
-    ? `${d ? d + ' روز و ' : ''}${h}:${m}:${ss}`
-    : `${d ? d + 'd ' : ''}${h}:${m}:${ss}`;
+  return `${d ? fmtNum(d) + t('dhmsDay') : ''}${h}:${m}:${ss}`;
 }
 
 export function removeShareIsland() {
@@ -378,7 +477,7 @@ function renderShareIsland() {
   },
     h('span', { class: 'sisland__icn' }, icon('users')),
     h('span', { class: 'sisland__label' },
-      shAddrs.length === 1 ? localPart(shAddrs[0]) : t('shareIslandCount').replace('{n}', lang === 'fa' ? faDig(shAddrs.length) : String(shAddrs.length))),
+      shAddrs.length === 1 ? localPart(shAddrs[0]) : t('shareIslandCount').replace('{n}', fmtNum(shAddrs.length))),
     h('span', { class: 'sisland__clock' }, icon('clock'), cd),
     h('span', { class: 'sisland__q', 'aria-hidden': 'true' }, icon('help')));
 
@@ -448,8 +547,37 @@ export function slideGlider(instant = false) {
   }
   gliderPlaced = true;
 }
-window.addEventListener('resize', () => { if (gliderPlaced) slideGlider(true); });
-document.fonts?.ready?.then(() => slideGlider(true));
+// v3.3.4 — resize fires many times while a phone's browser chrome or a
+// keyboard animates; the glider only needs one measurement per frame
+let gliderRaf = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(gliderRaf);
+  gliderRaf = requestAnimationFrame(() => { if (gliderPlaced) slideGlider(true); slideTabGlider(true); });
+}, { passive: true });
+document.fonts?.ready?.then(() => { slideGlider(true); slideTabGlider(true); });
+
+// ---------- the bottom pill's own gliding indicator ----------
+// same spirit as the top pill: the active tab's soft glass lozenge slides
+// across; physics stay in the compositor (transform + width only)
+let tabGliderPlaced = false;
+export function slideTabGlider(instant = false) {
+  const g = document.getElementById('tab-glider');
+  const host = document.getElementById('tabbar-in');
+  if (!g || !host) return;
+  const on = host.querySelector('.tab.is-on');
+  if (!on) { g.style.opacity = '0'; tabGliderPlaced = false; return; }
+  const w = on.offsetWidth, x = on.offsetLeft;
+  if (!w) { g.style.opacity = '0'; return; }
+  g.style.opacity = '1';
+  g.style.width = `${w}px`;
+  g.style.transform = `translateX(${x}px)`;
+  if (instant) {
+    g.style.transition = 'none';
+    void g.offsetWidth;
+    g.style.transition = '';
+  }
+  tabGliderPlaced = true;
+}
 
 // ---------- account switcher — every mailbox is its own account ----------
 // The circle at the top works exactly like the big clients: open it, glance
@@ -757,17 +885,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 window.addEventListener('focus', () => pollOnce());
 
 export function updateUnreadBadge() {
-  const show = state.unread > 0;
-  const txt = state.unread > 99 ? '99+' : String(state.unread);
+  paintUnread();
+  saveShellHint();
   for (const id of ['pill-unread', 'tab-unread']) {
     const el = document.getElementById(id);
-    if (!el) continue;
-    el.textContent = txt;
-    el.style.display = show ? '' : 'none';
-    if (show) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+    if (el && state.unread > 0) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
   }
-  // the mail pill just grew/shrank — the glass indicator follows it
-  requestAnimationFrame(() => slideGlider());
+  // the glass indicators follow the pill (the pill's size never changes —
+  // the badge slot is reserved — so the bar itself stays perfectly still)
+  requestAnimationFrame(() => { slideGlider(); slideTabGlider(); });
 }
 
 // ---------- boot ----------
@@ -778,6 +904,10 @@ export function updateUnreadBadge() {
   // sections that opened on top of each other
   if (window.__cmailBooted) return;
   window.__cmailBooted = true;
+  // v3.3.4 — Simple mode / idle pause land before anything paints: weak or
+  // reduced-motion systems never see a single blurred frame, and every other
+  // system still pauses its animations after a few quiet seconds
+  initPerf();
   // v3.2.8 — the pointer's wardrobe choice lands before anything paints,
   // so the cursor never flickers from the OS default into the picked face
   // v3.3.1 — and the size dial lands with it (a standard range: small,
@@ -787,6 +917,19 @@ export function updateUnreadBadge() {
   // v3.2.9 — the wardrobe's live states (busy while a request runs, press
   // while the button is down) ride the same choice, app-wide
   installCursorStates();
+  // the pointer wardrobe follows Simple mode: the custom follower retires
+  // while lite is on and returns when the user goes back to full glass
+  window.addEventListener('cmail:lite-changed', () => {
+    applyCursor(localStorage.getItem('cmail_cursor') ?? 'default');
+  });
+  // v3.3.4 — first launch: the intro lets the user pick language, theme,
+  // display mode, accent and pointer with a live preview. It opens over the
+  // booting shell and never blocks the route behind it.
+  window.__cmailSetTheme = setTheme;
+  window.__cmailSetAccent = setAccent;
+  if (!localStorage.getItem('cmail_intro_done')) {
+    setTimeout(() => { try { showIntro(); } catch { /* the shell never depends on it */ } }, 0);
+  }
   // the notification pipe registers quietly when the user already opted in
   initNotifications();
   // v3.2.9 — any endpoint the worker refuses with suspended_share raises the
@@ -795,7 +938,9 @@ export function updateUnreadBadge() {
   window.addEventListener('cmail:share-frozen', () => {
     if (state.user?.role === 'share') shareFrozen(state.user.share);
   });
-  setTheme(localStorage.getItem('cmail_theme') ?? 'dark');
+  // Simple (lite) mode opens in Daylight when the user has no saved theme yet
+  const savedTheme = localStorage.getItem('cmail_theme');
+  setTheme(savedTheme ?? (isLite() ? 'light' : 'dark'));
   // older builds shipped other accent names — fold everything into the
   // palettes that carry their color's own name
   const LEGACY = {
@@ -820,6 +965,8 @@ export function updateUnreadBadge() {
     // account rows, list pages and palette results used to survive logout
     // and greet the NEXT login with ≤30 s of the old user's data
     window.dispatchEvent(new CustomEvent('cmail:account-switched'));
+    // the optimistic shell hint belongs to the old session — drop it too
+    try { localStorage.removeItem('cmail_shell'); } catch { /* private */ }
     if (keepaliveT) { clearInterval(keepaliveT); keepaliveT = null; }
     // v3.2.8 — the bell stops ringing for a signed-out tab (its poll and
     // its open panel retire together)
@@ -846,7 +993,7 @@ export function updateUnreadBadge() {
     invalidateAccounts();
     clear(app);
   });
-  window.addEventListener('cmail:rerender', () => { if (!location.hash.includes('/status')) route(); });
+  window.addEventListener('cmail:rerender', (e) => { if (location.hash.includes('/status')) return; if (e?.detail?.keepScroll) keepScrollUntil = performance.now() + 1800; route(); });
   window.addEventListener('cmail:unread-changed', (e) => { state.unread = e.detail ?? 0; updateUnreadBadge(); });
   window.addEventListener('hashchange', () => { closeSwitcher(); route(); });
 
@@ -893,16 +1040,40 @@ if (vv) {
   }
   function back_open_or_close() { if (document.querySelector('.cmdk-back')) closeCmdk(); else openCmdk(); }
 
-  // silent session check
-  try {
-    const me = await api.get('/api/auth/me');
+  // v3.3.4 round 4 — paint the shell on the very first frame from the last
+  // known hint (role + count), so the bar never pops in after the network
+  // answers. The /me answer below is the truth and replaces it at once.
+  let hint = null;
+  try { hint = JSON.parse(localStorage.getItem('cmail_shell') || 'null'); } catch { hint = null; }
+  const startPage = currentRoute().page;
+  if (hint && hint.role && startPage !== 'login' && startPage !== 'status') {
+    state.user = { username: hint.username || '', role: hint.role, totp_enabled: hint.totp ? 1 : 0, locked: false };
+    state.unread = hint.unread ?? 0;
+    if (hint.lockMode === 'password') state.lockMode = 'password';
+    renderShell(startPage || 'mail', false);
+  }
+
+  // silent session check — status and /me run side by side (one round trip
+  // instead of two before the first page can paint)
+  const [meRes, setupRes] = await Promise.allSettled([
+    api.get('/api/auth/me'),
+    state.setup ? Promise.resolve(state.setup) : api.get('/api/setup/status'),
+  ]);
+  const me = meRes.status === 'fulfilled' ? meRes.value : null;
+  if (!state.setup && setupRes.status === 'fulfilled') state.setup = setupRes.value || null;
+  if (me && me.user) {
     state.user = me.user;
     state.unread = me.unread ?? 0;
     if (me.lock_mode) state.lockMode = me.lock_mode;
     // v3.1.1: the session's lock state is the server's word — a locked tab
     // wakes up locked, whatever its sessionStorage claimed
     state.sessionLocked = !!me.session_locked;
-  } catch { state.user = null; }
+    meAt = Date.now();
+    saveShellHint();
+  } else {
+    state.user = null;
+    try { localStorage.removeItem('cmail_shell'); } catch { /* private */ }
+  }
 
   if (!location.hash) location.hash = state.user ? '#/mail' : '#/login';
   await route();

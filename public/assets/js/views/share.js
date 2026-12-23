@@ -10,7 +10,7 @@
 // suspended (the leftover time shows on the chip and on the guest's frozen
 // page either way).
 import { api, state, errText } from '../api.js';
-import { t, lang } from '../i18n.js';
+import { t, fmtNum } from '../i18n.js';
 import { h, clear, icon, toast, modal, confirmBox, copyText, vibrate, timeAgo } from '../ui.js';
 
 const PERMS = [
@@ -50,7 +50,7 @@ function dhms(ms) {
   const hh = String(Math.floor((s % 86400) / 3600)).padStart(2, '0');
   const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
-  return lang === 'fa' ? `${d ? d + ' روز و ' : ''}${hh}:${mm}:${ss}` : `${d ? d + 'd ' : ''}${hh}:${mm}:${ss}`;
+  return `${d ? fmtNum(d) + t('dhmsDay') : ''}${hh}:${mm}:${ss}`;
 }
 
 // a human line for a raw User-Agent — device + platform, short and honest

@@ -86,6 +86,8 @@ A song or voice note keeps playing while you browse: the player lives outside th
 
 ## Compose — Cc/Bcc, signatures, templates
 
+- **Size and send button:** the compose sheet is compact and bounded on every screen — fields are standard height, the body grows between 130 and 300 px, the cards never overlap, and the footer (with **Send**) stays pinned above menus and the tab bar. On phones it opens as a bottom sheet; the floating compose button sits just above the tab bar.
+- **Notifications settings:** **Settings → Notifications** opens directly from the link (`#/settings/notifications`) and on phones; it shows the browser-notification card, its permission state, the enable/disable chip and the test button.
 - **Cc / Bcc:** the chip beside *To* unfolds both fields; every address is validated in place (comma-separated, up to 10 each) before anything is sent.
 - **Signature:** write one per account in the account modal (its identity card). The composer appends it while the sheet is still empty and carries a tool key to insert it later.
 - **Templates:** the composer's template tool saves the current subject + body under a name you pick and brings any of them back in two taps; templates live server-side, so they survive browsers.
@@ -113,13 +115,27 @@ Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxe
 
 ## Make it yours
 
-**Settings → Appearance:** Dark or Daylight, fourteen named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns dark + green in one press), Persian (RTL) or English — all applied instantly and remembered.
+**Settings → Appearance:** **Display mode** — Full glass or **Simple (lite)** for weak systems; Dark or Daylight, fourteen named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns full glass + dark + green in one press), Persian (RTL) or English — all applied instantly and remembered.
+
+**First-run intro:** the first time Cmail opens it shows a three-step welcome (welcome → preferences → ready) with a live preview card: language and direction, Dark/Daylight, Full glass or Simple, accent colour, and cursor design and size. Each pick explains itself and applies immediately; Simple mode grays out the cursor choices. Escape or Skip closes it, and **Settings → Appearance → Show intro again** replays it whenever you like.
+
+**Custom pointer:** eleven designs (Default plus the app's own set, including Bolt, Little ghost, Rocket and Crown) with a small/medium/large dial. The follower tracks the raw pointer event directly, hides over text fields, stays active inside the email reader frame (a matching static SVG cursor is injected there), and steps aside whenever Simple mode is on — the cursor card dims its controls and says why.
+
+**Mail list controls:** the chips above the list filter it to **All**, **Unread**, **Starred** or **Attachments** (each with its live count); the sort key beside them switches **Newest first / Oldest first / Sender (A–Z) / Unread first** and remembers the choice on the device. The search box has its own clear key. On phones, long-press a letter (or press the select key) to enter selection mode: the avatar becomes a checkbox and bulk actions scroll sideways in one strip. Rows show a circular colored avatar, the sender and a smart date (time today, Yesterday, short date, year), the subject, the snippet and the star/attachment/note flags.
+
+**On a phone:** the bottom navigation is a floating glass pill above the home indicator with a gliding active indicator; the sidebar opens as a drawer from the edge; every view, the compose button and toasts keep clear of the pill; modals fit the screen with fixed header/footer and a scrolling body; landscape uses a compact pill. The custom pointer works only with a mouse (a fine pointer with hover after the first real mouse move) — touch devices always use the system pointer, and Simple mode still turns it off.
+
+**Pointer states:** default, link (↗ mark), grab (dashed ring + ✥), text fields (a glass caret replaces the dot), busy (spinning orbit), not-allowed (red dashed ring + ✕), resize-x / resize-y / resize edges, and a burst on click. In **Settings → Appearance** the cursor card explains the mouse requirement and locks its tiles when no mouse is detected.
+
+**Simple (lite) mode** is the light room for slow laptops and integrated graphics: no moving stage, no grain, no backdrop blur, no decorative animation and the normal system pointer. It opens in Daylight (Dark is still one press away), keeps every feature, and is remembered per device. On weak hardware — reduced motion, Save-Data, 2 GB memory or 2 cores — it turns on by itself and says so under the switch. In full glass, the page still rests when you do: after 8 quiet seconds the decorative ambient animations pause (the stage, auroras and breathing dots/badges), while menus, dialogs, toasts and page entrances keep working. A hidden tab pauses at once until you come back.
 
 **Settings → Security:** change password, enable TOTP two-factor, switch username-at-sign-in.
 
 **Settings → General** *(admin)*: app name, default TTL for temp inboxes, address cap, session length, retention — plus a stats strip and a manual cleanup button.
 
 **Settings → Outgoing mail** *(admin, optional)*: the guided sending room. Three numbered steps lead the form — register the sender at the provider first (direct links into Brevo's domain-auth guide and Resend's Domains page), type the **full sender address with the @** (the field echoes its domain as you type and warns when a bare domain arrives), then paste the API key and press **Check API** to see the key and the sender turn green with your own eyes. Each service is a card: one provider + one sender email + one sealed API key, as many as you need — several services may share one domain. **Test send** rides the chosen service. A **deliverability card** closes the room: what SPF/DKIM/DMARC do, the per-provider DNS steps (with the Cloudflare grey-cloud warning for Brevo's DKIM), a copyable DMARC starter record and the habits that keep letters out of Spam. In the composer, a «Sending via» line names the exact service that will carry the letter — a real picker when several share one domain.
+
+**Adding a domain — the exact steps:** open **Domains → Add domain**. The dialog explains that the domain becomes the suffix of your mailboxes, accepts a bare name (pasted `https://`, `www`, paths and slashes are cleaned for you), shows a mailbox preview and validates the shape before enabling **Save**. The connect wizard that opens next walks four Cloudflare steps: put the domain on Cloudflare, enable **Email Routing** (Email → Email Routing → Enable), point **Routing → Catch-all address → Send to Worker** at the Cmail worker, then press **I connected the domain** and verify with the one-time address. If you add records by hand, the guide lists the exact four records with a copy button per value: three **MX** on name `@` with values `route1.mx.cloudflare.net` (priority 10), `route2.mx.cloudflare.net` (20), `route3.mx.cloudflare.net` (30), and one **TXT** on `@` with `v=spf1 include:_spf.mx.cloudflare.net ~all` (Proxy off, TTL Auto). Press **DNS check** on the card for a live green/amber/red result with a fix list and the common mistakes — including never swapping Name and Value and waiting for DNS to propagate.
 
 ## System health — the control room
 

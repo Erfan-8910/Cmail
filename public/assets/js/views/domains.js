@@ -4,10 +4,10 @@
 // switches right on the card, and the numbers underneath. The page opens with
 // a stat strip so the whole fleet is visible in one glance.
 import { api, errText } from '../api.js';
-import { t, lang } from '../i18n.js';
-import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo } from '../ui.js';
+import { t, fmtNum } from '../i18n.js';
+import { h, clear, icon, toast, modal, confirmBox, copyText, timeAgo, vibrate } from '../ui.js';
 import { openDomainWizard } from './domwiz.js';
-import { dnsTable, copyLine } from './auth.js';
+import { domainGuide, dnsCheckResult, normalizeDomain, isValidDomain } from './domguide.js';
 
 export async function renderDomains(root) {
   const view = h('div', { class: 'view' });
@@ -145,32 +145,112 @@ export async function renderDomains(root) {
   }
 
   function addModal(onDone) {
-    const name = h('input', { class: 'input ltr', placeholder: 'mail.example.com' });
-    const label = h('input', { class: 'input', placeholder: t('label') });
-    const catchAll = h('div', { class: 'switch is-on' });
+    const name = h('input', {
+      class: 'input ltr', type: 'text', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off',
+      autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'next', placeholder: 'mail.example.com',
+      'aria-label': t('addDomNameLabel'), 'aria-describedby': 'adddom-name-hint',
+    });
+    const err = h('div', { class: 'st-ident__err', 'aria-live': 'polite' });
+    const label = h('input', { class: 'input', placeholder: t('label'), autocomplete: 'off', 'aria-label': t('label') });
+    const pvMail = h('code', { class: 'adddom__pv-mail ltr' });
+    const pvSub = h('div', { class: 'adddom__pv-sub small faint' });
+    const catchAll = h('div', { class: 'switch is-on', role: 'switch', 'aria-checked': 'true', tabindex: '0' });
+    let cleaned = '';
+    const saveBtn = h('button', { class: 'btn btn--primary', type: 'button', disabled: '' }, icon('plus'), t('save'));
+    const validate = () => {
+      cleaned = normalizeDomain(name.value);
+      clear(err);
+      name.classList.remove('is-invalid'); name.removeAttribute('aria-invalid');
+      const raw = name.value.trim();
+      if (!raw) {
+        saveBtn.disabled = true;
+        pvMail.textContent = 'hello@…';
+        pvSub.textContent = t('addDomPreviewNone');
+        return false;
+      }
+      if (!isValidDomain(cleaned)) {
+        name.classList.add('is-invalid'); name.setAttribute('aria-invalid', 'true');
+        saveBtn.disabled = true;
+        err.append(icon('x'), h('span', {}, t('addDomErrBad')));
+        pvMail.textContent = 'hello@…';
+        pvSub.textContent = t('addDomPreviewNone');
+        return false;
+      }
+      saveBtn.disabled = false;
+      pvMail.textContent = `hello@${cleaned}`;
+      const catchOn = catchAll.classList.contains('is-on');
+      pvSub.textContent = (catchOn ? t('addDomPreviewCatch') : t('addDomPreviewNoCatch')).replace('{d}', cleaned);
+      return true;
+    };
+    name.addEventListener('input', validate);
+    name.addEventListener('blur', () => {
+      const n2 = normalizeDomain(name.value);
+      if (n2 && n2 !== name.value) name.value = n2;
+      validate();
+    });
+    const toggleCatch = () => {
+      const on = !catchAll.classList.contains('is-on');
+      catchAll.classList.toggle('is-on', on);
+      catchAll.setAttribute('aria-checked', String(on));
+      validate();
+      vibrate(4);
+    };
+    catchAll.addEventListener('click', toggleCatch);
+    catchAll.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleCatch(); } });
+    validate();
+
+    const submit = async () => {
+      if (!validate()) { name.focus(); return; }
+      saveBtn.disabled = true;
+      try {
+        const r = await api.post('/api/addresses/domains', {
+          name: cleaned, label: label.value.trim(), catch_all: catchAll.classList.contains('is-on'),
+        });
+        toast(t('saved'), 'ok', 1400);
+        vibrate(10);
+        m.close();
+        onDone();
+        // the moment it exists, the connect wizard takes over —
+        // that is where the real guide lives
+        openDomainWizard(r.domain, { onDone, onExit: onDone });
+      } catch (e) {
+        saveBtn.disabled = false;
+        name.classList.add('is-invalid'); name.setAttribute('aria-invalid', 'true');
+        clear(err).append(icon('x'), h('span', {}, errText(e)));
+        name.focus();
+      }
+    };
+    saveBtn.addEventListener('click', submit);
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+
     const m = modal({
-      title: t('addDomain'), iconName: 'globe',
+      title: t('addDomain'), iconName: 'globe', wide: true,
       body: [
-        h('div', { class: 'field' }, h('label', {}, t('domainName')), name),
-        h('div', { class: 'field' }, h('label', {}, t('label')), label),
-        h('div', { class: 'set-row' }, h('div', {}, h('div', { class: 'set-row__t' }, t('catchAll'))), catchAll),
+        h('div', { class: 'adddom' },
+          h('div', { class: 'adddom__intro' }, icon('info'),
+            h('div', {}, h('b', {}, t('addDomIntroT')), h('span', {}, t('addDomIntroD')))),
+          h('div', { class: 'st-ident__field' },
+            h('label', {}, t('addDomNameLabel'), h('span', { class: 'st-ident__req' }, '*')),
+            name,
+            h('div', { class: 'st-ident__hint', id: 'adddom-name-hint' }, t('addDomNameHelp')),
+            err),
+          h('div', { class: 'adddom__preview' },
+            h('div', { class: 'adddom__pv-t' }, icon('mail'), h('span', {}, t('addDomPreview'))),
+            pvMail, pvSub),
+          h('div', { class: 'st-ident__field' },
+            h('label', {}, t('label')), label,
+            h('div', { class: 'st-ident__hint' }, t('addDomLabelHelp'))),
+          h('div', { class: 'set-row set-row--card adddom__catch' },
+            h('div', {}, h('div', { class: 'set-row__t' }, t('catchAll')), h('div', { class: 'set-row__d' }, t('addDomCatchHelp'))),
+            catchAll),
+          h('div', { class: 'adddom__next' }, icon('zap'), h('span', {}, t('addDomNextD'))),
+        ),
       ],
       footer: [
         h('button', { class: 'btn btn--ghost', onclick: () => m.close() }, t('cancel')),
-        h('button', { class: 'btn btn--primary', onclick: async () => {
-          try {
-            const r = await api.post('/api/addresses/domains', { name: name.value.trim().toLowerCase(), label: label.value.trim(), catch_all: catchAll.classList.contains('is-on') });
-            toast(t('saved'), 'ok', 1400);
-            m.close();
-            onDone();
-            // the moment it exists, the connect wizard takes over —
-            // that is where the real guide lives
-            openDomainWizard(r.domain, { onDone, onExit: onDone });
-          } catch (e) { toast(errText(e), 'err'); }
-        } }, t('save')),
+        saveBtn,
       ],
     });
-    catchAll.addEventListener('click', () => catchAll.classList.toggle('is-on'));
   }
 
   // v3.1.5 — the full dossier of one domain, in one place: the lifecycle
@@ -215,20 +295,7 @@ export async function renderDomains(root) {
       const c = lastCheck;
       clear(dnsBox);
       if (!c) return;
-      const verdict = (ok, okTxt, badTxt, warmTxt) => {
-        const cls = ok ? 'is-ok' : (warmTxt ? 'is-warm' : 'is-bad');
-        const headline = ok ? okTxt : (warmTxt || badTxt);
-        const sub = headline === badTxt ? '' : badTxt;   // never say the same sentence twice
-        return h('div', { class: `dns-line ${cls}` },
-          h('span', { class: 'dns-line__icn' }, icon(ok ? 'check' : 'x')),
-          h('div', {}, h('b', {}, headline), sub ? h('span', { class: 'small muted' }, sub) : ''));
-      };
-      dnsBox.append(
-        verdict(c.mx_cloudflare, t('dnsMxOk'), t('dnsMxBad'), c.mx_ok ? t('dnsMxOther') : ''),
-        c.mx_records?.length ? h('div', { class: 'dns-records mono' }, c.mx_records.map((x) => h('div', {}, x))) : '',
-        verdict(c.spf_cloudflare, t('dnsSpfOk'), t('dnsSpfBad'), c.spf_ok ? t('dnsSpfOther') : ''),
-        c.spf_record ? h('div', { class: 'dns-records mono' }, h('div', {}, c.spf_record)) : '',
-      );
+      dnsBox.append(dnsCheckResult(c, { records: false }));
     }
 
     // ---- the diagnosis list: deterministic findings from the server's real
@@ -239,15 +306,14 @@ export async function renderDomains(root) {
       const v = (ok, txt, fix, warn) => diag.append(h('div', { class: `diag-line ${ok === true ? 'is-ok' : ok === null || warn ? 'is-warn' : 'is-bad'}` },
         h('span', { class: 'diag-line__icn' }, icon(ok === true ? 'check' : warn || ok === null ? 'info' : 'x')),
         h('div', {}, h('b', {}, txt), fix ? h('span', { class: 'small muted' }, fix) : '')));
-      const faNums = (s) => lang === 'fa' ? String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]) : String(s);
-      api.get(`/api/addresses/domains/${d.id}/diagnostics`).then((r) => {
+            api.get(`/api/addresses/domains/${d.id}/diagnostics`).then((r) => {
         clear(diag);
         if (!r?.ok) { v(null, t('error'), '', true); return; }
         for (const it of (r.items ?? [])) {
           let txt = t(it.code) || it.code;
           if (it.params) {
             for (const [k, val] of Object.entries(it.params)) {
-              txt = txt.replaceAll(`{${k}}`, k === 'n' && lang === 'fa' ? faNums(val) : String(val));
+              txt = txt.replaceAll(`{${k}}`, k === 'n' ? fmtNum(val) : String(val));
             }
           }
           v(it.level === 'ok', txt, '', it.level !== 'ok');
@@ -261,15 +327,8 @@ export async function renderDomains(root) {
     }
     drawDiag();
 
-    // ---- the exact records a healthy domain carries (copyable)
-    const rec = h('details', { class: 'tut__manual dom-details__rec' },
-      h('summary', {}, t('dnsRecordsT')),
-      dnsTable([
-        ['MX', '@', 'route1.mx.cloudflare.net', '10'],
-        ['MX', '@', 'route2.mx.cloudflare.net', '20'],
-        ['MX', '@', 'route3.mx.cloudflare.net', '30'],
-      ]),
-      copyLine('v=spf1 include:_spf.mx.cloudflare.net ~all'));
+    // ---- the exact records a healthy domain carries (copyable per value)
+    const rec = h('div', { class: 'dom-details__rec' }, domainGuide({ name: d.name }));
 
     const m = modal({
       wide: true,
@@ -298,38 +357,29 @@ export async function renderDomains(root) {
   // whether MX and SPF actually exist right now — no guessing, no refresh
   function dnsCheckModal(d) {
     const box = h('div', { class: 'dns-check' }, h('div', { class: 'small muted', style: { padding: '10px 2px' } }, t('loading')));
+    const reBtn = h('button', { class: 'btn', type: 'button', onclick: () => run() }, icon('refresh'), t('gateRecheck'));
     const m = modal({
       wide: true,
       title: `${t('dnsCheckT')} — ${d.name}`, iconName: 'zap',
       body: [box],
       footer: [
-        h('button', { class: 'btn', onclick: () => run() }, icon('refresh'), t('gateRecheck')),
+        reBtn,
         h('button', { class: 'btn btn--primary', onclick: () => m.close() }, t('done')),
       ],
     });
 
-    const verdict = (ok, okTxt, badTxt, warmTxt) => {
-      const cls = ok ? 'is-ok' : (warmTxt ? 'is-warm' : 'is-bad');
-      const headline = ok ? okTxt : (warmTxt || badTxt);
-      const sub = headline === badTxt ? '' : badTxt;   // never say the same sentence twice
-      return h('div', { class: `dns-line ${cls}` },
-        h('span', { class: 'dns-line__icn' }, icon(ok ? 'check' : 'x')),
-        h('div', {}, h('b', {}, headline), sub ? h('span', { class: 'small muted' }, sub) : ''));
-    };
-
     async function run() {
+      reBtn.disabled = true;
       clear(box).append(h('div', { class: 'small muted', style: { padding: '10px 2px' } }, t('loading')));
       let r;
       try { r = await api.get(`/api/addresses/domains/${d.id}/dns-check`); }
-      catch (e) { clear(box).append(h('div', { class: 'dns-line is-bad' }, h('span', { class: 'dns-line__icn' }, icon('x')), h('div', {}, h('b', {}, t('error')), h('span', { class: 'small muted' }, errText(e))))); return; }
-      const c = r.check;
-      clear(box).append(
-        verdict(c.mx_cloudflare, t('dnsMxOk'), t('dnsMxBad'), c.mx_ok ? t('dnsMxOther') : ''),
-        c.mx_records?.length ? h('div', { class: 'dns-records mono' }, c.mx_records.map((x) => h('div', {}, x))) : '',
-        verdict(c.spf_cloudflare, t('dnsSpfOk'), t('dnsSpfBad'), c.spf_ok ? t('dnsSpfOther') : ''),
-        c.spf_record ? h('div', { class: 'dns-records mono' }, h('div', {}, c.spf_record)) : '',
-        h('p', { class: 'small faint', style: { margin: '10px 2px 0' } }, t('dnsCheckNote')),
-      );
+      catch (e) {
+        clear(box).append(h('div', { class: 'dns-line is-bad' }, h('span', { class: 'dns-line__icn' }, icon('x')), h('div', {}, h('b', {}, t('error')), h('span', { class: 'small muted' }, errText(e)))));
+        reBtn.disabled = false;
+        return;
+      }
+      clear(box).append(dnsCheckResult(r.check));
+      reBtn.disabled = false;
     }
     run();
   }
@@ -339,25 +389,8 @@ export async function renderDomains(root) {
       wide: true,
       title: `${t('dnsGuide')} — ${domain}`, iconName: 'help',
       body: [
-        h('table', { class: 'dns-table' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Type'), h('th', {}, 'Name'), h('th', {}, 'Value'), h('th', {}, 'Priority'))),
-          h('tbody', {},
-            h('tr', {}, h('td', {}, 'MX'), h('td', {}, '@'), h('td', {}, h('code', {}, 'route1.mx.cloudflare.net')), h('td', {}, '10')),
-            h('tr', {}, h('td', {}, 'MX'), h('td', {}, '@'), h('td', {}, h('code', {}, 'route2.mx.cloudflare.net')), h('td', {}, '20')),
-            h('tr', {}, h('td', {}, 'MX'), h('td', {}, '@'), h('td', {}, h('code', {}, 'route3.mx.cloudflare.net')), h('td', {}, '30')),
-            h('tr', {}, h('td', {}, 'TXT (SPF)'), h('td', {}, '@'), h('td', {}, h('code', {}, 'v=spf1 include:_spf.mx.cloudflare.net ~all')), h('td', {}, '—')),
-          )),
-        h('div', { class: 'step-list' },
-          step(lang === 'fa'
-            ? 'در داشبورد Cloudflare دامنه را باز کن و از منوی Email گزینهٔ Email Routing را روشن کن — رکوردهای MX را خودش می‌سازد.'
-            : 'Open the domain in the Cloudflare dashboard and enable Email Routing from the Email menu — the MX records are created for you.'),
-          step(lang === 'fa'
-            ? 'در تب Routing → Catch-all address، اقدام (Action) را روی Send to Worker بگذار و ورکر Cmail را انتخاب کن؛ این همان چیزی است که نامه‌ها را به پنل می‌آورد.'
-            : 'In Routing → Catch-all address, set the Action to Send to Worker and pick the Cmail worker — this is what brings the mail into the panel.'),
-          step(lang === 'fa'
-            ? 'بعد از ذخیره، دکمهٔ «بررسی DNS» روی کارت دامنه واقعیت رکوردها را همان لحظه نشان می‌دهد؛ اگر بعد از چند دقیقه هنوز MX ندیدی، DNS هنوز پخش نشده است، صبور باش.'
-            : 'Once saved, the domain card’s “DNS check” button shows the live record truth; if MX is still missing minutes later, DNS is still propagating — give it a moment.'),
-        ),
+        h('div', { class: 'dns-guide__domain' }, icon('globe'), h('b', { class: 'ltr' }, domain)),
+        domainGuide({ name: domain }),
       ],
       footer: [h('button', { class: 'btn', onclick: () => m.close() }, t('cancel'))],
     });
@@ -369,11 +402,8 @@ export async function renderDomains(root) {
 
   function routingHelp() {
     return h('details', { class: 'guide' },
-      h('summary', {}, icon('info'), lang === 'fa' ? 'چطور چند دامنه اضافه کنم؟' : 'How do I add multiple domains?'),
-      h('p', { class: 'small muted' },
-        lang === 'fa'
-          ? 'هر دامنه (یا ساب‌دامنه) باید روی همان اکانت Cloudflare ثبت باشد. برای هر کدام سه قدم کافی است: ۱) Email Routing را روشن کن ۲) دامنه را همین‌جا اضافه کن ۳) ویزارد وصل‌کردن را تا تأیید جلو ببر. اگر وسط کار ببینی و بروی، ثبتِ ناتمام در همین صفحه می‌ماند و از همان‌جا ادامه پیدا می‌کند؛ تا وقتی کامل نشده، برایش صندوق ساخته نمی‌شود. بعد از تأیید هم دکمهٔ «بررسی DNS» روی هر کارت، سلامت رکوردها را زنده نشان می‌دهد.'
-          : 'Each domain (or subdomain) must live on your Cloudflare account. Three steps per domain: 1) enable Email Routing, 2) add the domain here, 3) walk the connect wizard through verification. Leave mid-way and the unfinished registration stays right here, resuming where it stopped — mailboxes stay locked until it completes. After verification, each card’s “DNS check” button shows the live health of its records.'));
+      h('summary', {}, icon('info'), t('domMultiQ')),
+      h('p', { class: 'small muted' }, t('domMultiD')));
   }
 
   await load();

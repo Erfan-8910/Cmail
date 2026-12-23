@@ -3,7 +3,7 @@
 // serious issues, each with the fix one press away — a member account never
 // sees any of this.
 import { api, errText } from './api.js';
-import { t } from './i18n.js';
+import { t, lang } from './i18n.js';
 import { h, clear, icon, toast, confirmBox, timeAgo } from './ui.js';
 
 let cache = null;
@@ -378,7 +378,7 @@ export async function healthPane() {
       kv(t('healthLastMail'), mf.last_mail ? h('span', {}, timeAgo(mf.last_mail, t)) : chip(t('healthNever'), false)),
       kv(t('navMail'), h('span', {}, String(mf.emails_total ?? 0))),
       kv(t('navAddresses'), h('span', {}, String(mf.addresses_total ?? 0))),
-      kv(t('healthReadyDomains'), h('span', {}, (mf.ready_domains ?? []).join('، ') || '—')),
+      kv(t('healthReadyDomains'), h('span', {}, (mf.ready_domains ?? []).join(lang === 'fa' ? '، ' : lang === 'zh' ? '、' : ', ') || '—')),
     );
     if ((mf.stuck_domains ?? []).length) {
       mailCard.append(kv(t('healthStuckDomains'), h('span', { class: 'chip chip--warn' }, String(mf.stuck_domains.length))));
