@@ -4,6 +4,25 @@ Every release of Cmail, newest first. The human stories live in
 [README.md](README.md#whats-new-in-334) and [README.fa.md](README.fa.md);
 this file is the ledger.
 
+## 3.3.4 — Review of PR #3, README round, merge and release — 2026-12-23
+
+### Full audit of PR #3 (fresh, 11 commits)
+- reviewed all 11 commits and every changed line from scratch against `main` `5673bf3` (head `46ac929`, +5064 −84, 9 files): **safe** — no new network call, URL, eval, redirect, auth, dependency, schema or credential change; the Worker code is byte-identical outside the embedded asset table
+- `nextLang()` (en → zh → fa → en), zh language detection, the zh chip, the keyed view strings in settings and the removal of the undefined `bgRow` (which crashed Settings → Notifications on main) are all correct; zh dictionary has 1176/1176 keys, parity with fa/en, no empty value and matching placeholders
+- **reproducibility finding**: the PR's `worker.js` and `src/generated/assets.ts` were built from a dirty local tree — 13 embedded UI files differ from the PR's committed `public/` source and the cache-buster fingerprint is stale (`3.3.3.11v59zm-1kr` vs rebuilt `3.3.3.fd5hw6-1ko`); the PR source also still leaves hardcoded fa/en strings in About, Help, Domains, the wizard, Gate, Share, print, player and mail dates, and `cmdkLang`/`lookLangD` name only two languages
+- full report in [REVIEW-PR3.md](REVIEW-PR3.md); our branch already covered every finding (1345-key surface, rebuilt generated files, language cards, keyed views, zh locale and font stack)
+- merged PR #3 into `main` with `--no-ff` (iamoio's 11 commits keep authorship), and merged the PR head into `fix/idle-gpu-load`; generated files on our branch kept the rebuilt copies
+
+### README round — three consistent READMEs
+- new [README.zh.md](README.zh.md): full Simplified Chinese translation of `README.md` with the same structure, badges, links, live Contributors section, thanks to iamoio and language switcher
+- all three READMEs (`README.md`, `README.fa.md`, `README.zh.md`) rebuilt to one structure: title and badges, intro, language switcher, features table, captioned screenshots, what's new in 3.3.4, who it is for, install and deploy, languages, diagram, Contributors, license; Persian stays right-to-left (`dir="rtl"`)
+- fresh screenshots captured from the current 3.3.4 build for **en / fa / zh** into `docs/img/en`, `docs/img/fa`, `docs/img/zh` (24 images per language: inbox, context menu, reader, switcher, mailboxes, domains, domain dossier, storage, health, sending, deliverability, compose-via, command palette, appearance, language cards, intro, daylight, simple mode, notifications, bell, about, login, mobile inbox, mobile reader); old stale images retired
+- new Chinese hero banner `docs/img/hero-zh.svg`; hero-en and hero-fa banners refreshed to v3.3.4; all image paths, relative links and anchors checked
+
+### Release
+- branch `fix/idle-gpu-load` pushed and merged into `main`; tag `v3.3.4` and GitHub release `v3.3.4` with `worker.js` and `cmail-3.3.4-src.zip` built from the tagged source
+- demo redeployed and checked in zh, fa and en
+
 ## 3.3.4 — Simplified Chinese (简体中文) round — 2026-12-22
 
 **中文 is now a first-class language, next to فارسی and English.**
