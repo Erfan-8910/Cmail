@@ -48,7 +48,9 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --pill-h: 52px;
   --pill-top: calc(14px + var(--safe-top));
-  --shell-top: calc(76px + var(--safe-top));   /* pillbar bottom + one breath */
+  /* desktop: pillbar bottom (14 + 52 = 66px) + 28px of clear air, so page
+     titles, banners and cards never sit against the floating bar */
+  --shell-top: calc(94px + var(--safe-top));
 
   /* accent palettes (switch via html[data-accent]) */
   --acc-l: #aed890;  --acc-d: #4f8f60;  --acc-ink: #172b1b;
@@ -605,6 +607,14 @@ button.avatar:hover { transform: scale(1.08); box-shadow: 0 0 0 3px var(--acc-so
    syncAlertChrome), never a guessed constant (v3.2.2) */
 body.has-alert .view { padding-top: 14px; }
 body.has-alert .view--full { height: calc(100vh - var(--shell-top) - var(--alert-h, 0px) - 14px); height: calc(100svh - var(--shell-top) - var(--alert-h, 0px) - 14px); }
+/* desktop: settings, help, vault, domains and addresses mount their own
+   `.view` inside #app, so the shell padding used to be added twice. #app
+   owns the top offset; the inner view starts exactly where #app's content
+   starts (below the bar, or below the banners). Mobile keeps its own
+   spacing untouched. */
+@media (min-width: 861px) {
+  #app > .view { padding-top: 0; }
+}
 
 /* page header: eyebrow · big title · sub */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 2px 2px 14px; flex-wrap: wrap; }
