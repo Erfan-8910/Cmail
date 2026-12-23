@@ -23,6 +23,12 @@ this file is the ledger.
 - branch `fix/idle-gpu-load` pushed and merged into `main`; tag `v3.3.4` and GitHub release `v3.3.4` with `worker.js` and `cmail-3.3.4-src.zip` built from the tagged source
 - demo redeployed and checked in zh, fa and en
 
+### Desktop top spacing patch (same version, 3.3.4)
+- desktop content now starts 28px below the floating pill bar (`--shell-top` 76px → 94px); the bar keeps its fixed 52px height and the phone layout (≤ 860px) is unchanged
+- banners (cron / health) and every page — inbox, reader, settings, help, vault, domains, addresses, about, empty and error states — sit on the same line, so nothing sits against or hides under the top menu
+- pages that mount their own `.view` inside `#app` (settings, help, vault, domains, addresses) no longer get the shell padding twice on desktop; under a banner they start 14px below it, like the inbox
+- tag `v3.3.4` moved to the patch commit and both release assets (`worker.js`, `cmail-3.3.4-src.zip`) replaced with builds from that commit
+
 ## 3.3.4 — Simplified Chinese (简体中文) round — 2026-12-22
 
 **中文 is now a first-class language, next to فارسی and English.**
