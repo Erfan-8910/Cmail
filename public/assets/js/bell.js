@@ -599,7 +599,11 @@ function bellRow(ev) {
       h('span', { class: 'bell-row__t' }, title),
       sub ? h('span', { class: 'bell-row__s' }, sub) : ''),
     h('span', { class: 'bell-row__at mono' }, timeAgo(ev.at, t)));
-  if (jump) main.addEventListener('click', () => { closePanel(); location.hash = jump; });
+  // v3.3.5 — opening a reported item takes that row in: the badge drops and
+  // the panel row turns seen at once (optimistic, rolled back on failure),
+  // then the page walks to the letter. The reader marks the letter read on
+  // its own GET; the bell no longer keeps shouting about a mail already read.
+  if (jump) main.addEventListener('click', () => { markOne(ev.id); closePanel(); location.hash = jump; });
   else main.addEventListener('click', () => closePanel());
   row.append(main);
   // the row's own management pair — the finer hand, one line at a time

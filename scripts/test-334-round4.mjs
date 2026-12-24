@@ -126,7 +126,7 @@ ok('every swipe and swipe-settings string exists in both languages', ['swipeTitl
 console.log('\n== bundle ==');
 ok('bundle embeds the round 4 CSS marker and the drawer lift', worker.includes('field round 4') && worker.includes('body.has-drawer #app { z-index: 200; }'));
 ok('bundle embeds the XHR upload meter and the swipe helper', worker.includes('function sendViaXhr(payload)') && worker.includes('x.upload.onprogress') && worker.includes('const SWIPE_THRESHOLD = 64;') && worker.includes('function swipeCard()'));
-ok('package version stays 3.3.4', JSON.parse(read('package.json')).version === '3.3.4');
+ok('package version stays 3.3.5', JSON.parse(read('package.json')).version === '3.3.5');
 
 console.log(`\n=== ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

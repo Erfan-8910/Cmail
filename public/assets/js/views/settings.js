@@ -764,63 +764,90 @@ async function securityPane() {
 }
 
 // ---------- devices & sessions: every signed-in gadget, one kick each ----------
+// v3.3.5 — rebuilt as grouped cards: the current device sits in its own
+// quiet, accented card; every other device is a tidy row with an aligned
+// action. Device, browser, IP and the sign-in time each get their own
+// readable line instead of one squashed mono string.
 async function devicesCard() {
-  const card = h('div', { class: 'glass card' },
-    h('h3', { style: { margin: '0 0 4px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' } }, t('devTitle'),
-      h('button', { class: 'icon-btn', title: t('refresh'), 'aria-label': t('refresh'), onclick: () => fill() }, icon('refresh'))),
-    h('p', { class: 'small muted', style: { margin: '0 0 12px' } }, t('devSub')));
-  const list = h('div', { class: 'dev-list' }, h('div', { class: 'small muted', style: { padding: '6px 2px' } }, t('loading')));
-  card.append(list,
-    h('div', { class: 'row mt-2' },
-      h('button', { class: 'btn btn--danger-ghost', onclick: () => confirmBox(t('devKickOthersConfirm'), async () => {
-        try {
-          const r = await api.post('/api/admin/sessions/revoke-others', {});
-          toast(`${r.removed ?? 0} ${t('devKickedN')}`, 'ok', 2000);
-          fill();
-        } catch (e) { toast(errText(e), 'err'); }
-      }) }, icon('logout'), t('devKickOthers'))));
+  const card = h('div', { class: 'glass card dev-card' },
+    h('div', { class: 'dev-card__head' },
+      h('h3', { class: 'dev-card__title' }, icon('shield'), t('devTitle')),
+      h('button', { class: 'icon-btn dev-card__refresh', title: t('refresh'), 'aria-label': t('refresh'), onclick: () => fill() }, icon('refresh'))),
+    h('p', { class: 'small muted dev-card__sub' }, t('devSub')));
+  const list = h('div', { class: 'dev-groups' }, h('div', { class: 'dev-note' }, t('loading')));
+  const kickOthers = h('button', { class: 'btn btn--danger-ghost dev-kickothers', onclick: () => confirmBox(t('devKickOthersConfirm'), async () => {
+    try {
+      const r = await api.post('/api/admin/sessions/revoke-others', {});
+      toast(`${r.removed ?? 0} ${t('devKickedN')}`, 'ok', 2000);
+      fill();
+    } catch (e) { toast(errText(e), 'err'); }
+  }) }, icon('logout'), t('devKickOthers'));
+  const foot = h('div', { class: 'dev-foot', hidden: true }, kickOthers);
+  card.append(list, foot);
 
-  // the friendliest name a user-agent can give up
+  // the friendliest name a user-agent can give up — device and browser are
+  // split so each one reads as its own fact
   function deviceInfo(ua) {
     const s = String(ua ?? '');
-    let icn = 'monitor', name = t('devUnknown');
-    if (/iphone/i.test(s)) { icn = 'phone'; name = 'iPhone'; }
-    else if (/ipad/i.test(s)) { icn = 'phone'; name = 'iPad'; }
-    else if (/android/i.test(s)) { icn = 'phone'; name = 'Android'; }
-    else if (/windows/i.test(s)) { icn = 'monitor'; name = 'Windows'; }
-    else if (/mac os x|macintosh/i.test(s)) { icn = 'monitor'; name = 'macOS'; }
-    else if (/linux/i.test(s)) { icn = 'monitor'; name = 'Linux'; }
+    let icn = 'monitor', device = t('devUnknown');
+    if (/iphone/i.test(s)) { icn = 'phone'; device = 'iPhone'; }
+    else if (/ipad/i.test(s)) { icn = 'phone'; device = 'iPad'; }
+    else if (/android/i.test(s)) { icn = 'phone'; device = 'Android'; }
+    else if (/windows/i.test(s)) { icn = 'monitor'; device = 'Windows'; }
+    else if (/mac os x|macintosh/i.test(s)) { icn = 'monitor'; device = 'macOS'; }
+    else if (/linux/i.test(s)) { icn = 'monitor'; device = 'Linux'; }
     let browser = t('devBrowser');
     if (/edg\//i.test(s)) browser = 'Edge';
     else if (/chrome|crios/i.test(s)) browser = 'Chrome';
     else if (/firefox|fxios/i.test(s)) browser = 'Firefox';
     else if (/safari/i.test(s)) browser = 'Safari';
-    return { icn, name: `${name} · ${browser}` };
+    return { icn, device, browser };
+  }
+
+  function deviceRow(s) {
+    const d = deviceInfo(s.ua);
+    const when = s.created_at ? new Date(s.created_at) : null;
+    const abs = when ? when.toLocaleString(lang === 'fa' ? 'fa-IR' : lang === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+    const act = s.current ? null : h('button', { class: 'btn btn--sm btn--danger-ghost dev-row__act', title: t('devKick'), onclick: () => confirmBox(t('devKickConfirm'), async () => {
+      try {
+        await api.post('/api/admin/sessions/revoke', { created_at: s.created_at, ip: s.ip, ...(s.user_id ? { user_id: s.user_id } : {}) });
+        toast(t('devKicked'), 'ok', 1800);
+        fill();
+      } catch (e) { toast(errText(e), 'err'); }
+    }) }, icon('logout'), h('span', {}, t('devKick')));
+    return h('div', { class: `dev-row ${s.current ? 'is-current' : ''}` },
+      h('span', { class: 'dev-row__icn' }, icon(d.icn)),
+      h('div', { class: 'dev-row__body' },
+        h('div', { class: 'dev-row__name' }, h('span', { class: 'dev-row__dev' }, d.device),
+          s.current ? h('span', { class: 'chip is-on dev-row__chip' }, t('devThis')) : ''),
+        h('div', { class: 'dev-row__browser' }, icon('globe'), h('span', {}, d.browser)),
+        h('div', { class: 'dev-row__meta' },
+          h('span', { class: 'dev-row__meta-item dev-row__ip mono ltr', title: s.ip || '—' }, icon('globe'), h('span', {}, s.ip || '—')),
+          h('span', { class: 'dev-row__meta-item', title: abs }, icon('clock'), h('span', {}, timeAgo(s.created_at, t))))),
+      act ? h('div', { class: 'dev-row__end' }, act) : '');
   }
 
   async function fill() {
     clear(list);
-    list.append(h('div', { class: 'small muted', style: { padding: '6px 2px' } }, t('loading')));
+    list.append(h('div', { class: 'dev-note' }, t('loading')));
+    foot.hidden = true;
     let rows = [];
     try { rows = (await api.get('/api/admin/sessions')).sessions ?? []; }
-    catch (e) { clear(list).append(h('div', { class: 'small muted', style: { padding: '6px 2px' } }, errText(e))); return; }
+    catch (e) { clear(list).append(h('div', { class: 'dev-note is-err' }, errText(e))); return; }
     clear(list);
-    if (!rows.length) { list.append(h('div', { class: 'small muted', style: { padding: '6px 2px' } }, t('devEmpty'))); return; }
-    for (const s of rows) {
-      const d = deviceInfo(s.ua);
-      list.append(h('div', { class: `dev-row ${s.current ? 'is-current' : ''}` },
-        h('span', { class: 'dev-row__icn' }, icon(d.icn)),
-        h('div', { class: 'dev-row__body' },
-          h('div', { class: 'dev-row__name' }, d.name,
-            s.current ? h('span', { class: 'chip is-on dev-row__chip' }, t('devThis')) : ''),
-          h('div', { class: 'dev-row__meta mono' }, `${s.ip || '—'} · ${timeAgo(s.created_at, t)}`)),
-        s.current ? '' : h('button', { class: 'btn btn--sm btn--danger-ghost', onclick: () => confirmBox(t('devKickConfirm'), async () => {
-          try {
-            await api.post('/api/admin/sessions/revoke', { created_at: s.created_at, ip: s.ip, ...(s.user_id ? { user_id: s.user_id } : {}) });
-            toast(t('devKicked'), 'ok', 1800);
-            fill();
-          } catch (e) { toast(errText(e), 'err'); }
-        }) }, icon('logout'), t('devKick'))));
+    if (!rows.length) { list.append(h('div', { class: 'dev-note' }, t('devEmpty'))); return; }
+    const current = rows.filter((s) => s.current);
+    const others = rows.filter((s) => !s.current);
+    if (current.length) {
+      list.append(h('div', { class: 'dev-group' },
+        h('div', { class: 'dev-group__t' }, t('devThis')),
+        h('div', { class: 'dev-group__list' }, current.map(deviceRow))));
+    }
+    if (others.length) {
+      list.append(h('div', { class: 'dev-group' },
+        h('div', { class: 'dev-group__t' }, `${t('devOthers')}`, h('span', { class: 'dev-group__n' }, String(others.length))),
+        h('div', { class: 'dev-group__list' }, others.map(deviceRow))));
+      foot.hidden = false;
     }
   }
   await fill();

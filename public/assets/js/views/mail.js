@@ -691,7 +691,7 @@ function buildMain() {
   barEl = h('div', { class: 'inbox-bar' },
     allBox,
     h('button', { class: 'icon-btn', title: t('refresh'), 'aria-label': t('refresh'), onclick: (e) => { e.currentTarget.querySelector('svg')?.classList.add('spin'); loadEmails(true); loadAddresses(true); setTimeout(() => document.querySelector('.inbox-bar .icon-btn svg.spin')?.classList.remove('spin'), 700); } }, icon('refresh')),
-    bulkable ? h('button', { class: 'icon-btn mail__selmode', title: t('islandSelect'), 'aria-label': t('islandSelect'), onclick: () => { selecting = !selecting; vibrate(6); drawList(); drawBar(); if (selecting) toast(t('selHint'), 'ok', 2200); } }, icon('check')) : null,
+    bulkable ? h('button', { class: 'icon-btn mail__selmode', title: t('islandSelect'), 'aria-label': t('islandSelect'), onclick: () => { selecting = !selecting; vibrate(6); syncSelectionUI(); if (selecting) toast(t('selHint'), 'ok', 2200); } }, icon('check')) : null,
     h('span', { class: 'autodot', title: t('autoRefreshOn') }, ''),
     h('span', { class: 'inbox-bar__sp' }),
     sortBtnEl,
@@ -899,13 +899,36 @@ async function markAllRead() {
 
 // select-all — one box, like the big clients: click once selects the
 // visible rows, click again releases them
+// v3.3.5 — selection never rebuilds the list: rows flip their class and
+// checkbox in place, the bulk strip overlays the toolbar (no height change),
+// and the scroll position stays exactly where the reader left it.
+function setRowSelected(row, on) {
+  if (!row) return;
+  row.classList.toggle('is-selected', !!on);
+  const box = row.querySelector('.select-box');
+  if (box) box.setAttribute('aria-checked', String(!!on));
+}
+
+function syncSelectionUI() {
+  document.querySelector('.mail')?.classList.toggle('is-selecting', selecting || selected.size > 0);
+  for (const r of listScroll?.querySelectorAll('.email-row') ?? []) setRowSelected(r, selected.has(r.dataset.id));
+  drawBulkBar();
+  drawBar();
+}
+
+function clearSelection() {
+  selected.clear();
+  selecting = false;
+  syncSelectionUI();
+}
+
 function toggleSelectAll() {
   const vis = visibleEmails().filter((x) => !x.expired);
   const every = vis.length && vis.every((x) => selected.has(x.id));
   vis.forEach((x) => { if (every) selected.delete(x.id); else selected.add(x.id); });
   selecting = selected.size > 0;
-  drawList(); drawBulkBar(); drawBar();
   vibrate(5);
+  syncSelectionUI();
 }
 
 function drawBulkBar() {
@@ -914,15 +937,20 @@ function drawBulkBar() {
   if (!selected.size) { bar.classList.add('hidden'); clear(bar); return; }
   bar.classList.remove('hidden');
   clear(bar);
+  // one read key that tells the truth for this selection: every chosen
+  // letter already read → the key offers “mark as unread”; otherwise it
+  // offers “mark as read” (a mixed or unread selection becomes read)
+  const chosen = emails.filter((x) => selected.has(x.id));
+  const allRead = chosen.length > 0 && chosen.every((x) => x.is_read);
   bar.append(
     h('span', { class: 'chip is-on' }, `${selected.size}`),
     // delete leads the bar — the action people pick must be the first one
     // there (a guest without the delete permission never sees it)
-    can('delete') ? h('button', { class: 'chip chip--danger', onclick: () => confirmEmailDelete(selected.size, state.currentAddressId, () => bulkAction('delete'), true, t('deleteSelConfirm')) }, icon('trash'), t('deleteSel')) : '',
-    can('archive') ? h('button', { class: 'chip', onclick: () => bulkMoveModal() }, icon('archive'), t('moveTo')) : '',
-    h('button', { class: 'chip', onclick: () => toggleSelectAll() }, icon('check'), t('selectAll')),
-    h('button', { class: 'chip', onclick: () => bulkAction('read') }, icon('check'), t('markSelRead')),
-    h('button', { class: 'chip', onclick: () => { selected.clear(); selecting = false; drawList(); drawBar(); } }, icon('x'), t('clearSel')),
+    can('delete') ? h('button', { class: 'chip chip--danger', dataset: { act: 'delete' }, onclick: () => confirmEmailDelete(selected.size, state.currentAddressId, () => bulkAction('delete'), true, t('deleteSelConfirm')) }, icon('trash'), t('deleteSel')) : '',
+    can('archive') ? h('button', { class: 'chip', dataset: { act: 'move' }, onclick: () => bulkMoveModal() }, icon('archive'), t('moveTo')) : '',
+    h('button', { class: 'chip', dataset: { act: 'all' }, onclick: () => toggleSelectAll() }, icon('check'), t('selectAll')),
+    h('button', { class: 'chip', dataset: { act: allRead ? 'unread' : 'read' }, onclick: () => bulkAction(allRead ? 'unread' : 'read') }, icon(allRead ? 'mail' : 'eye'), allRead ? t('markUnread') : t('markSelRead')),
+    h('button', { class: 'chip', dataset: { act: 'clear' }, onclick: () => { vibrate(5); clearSelection(); } }, icon('x'), t('clearSel')),
   );
 }
 
@@ -954,16 +982,44 @@ async function bulkAction(action, fid) {
     toast(t('deletedN'), 'ok', 6000, { label: t('undo'), fn: () => { clearTimeout(timer); restore(); } });
     return;
   }
-  try {
-    await api.post('/api/emails/bulk', { ids, action, folder_id: fid });
-    toast(action === 'delete' ? t('deletedN') : t('saved'), 'ok', 1600);
+  const readToggle = action === 'read' || action === 'unread';
+  const on = action === 'read' ? 1 : 0;
+  // optimistic: the chosen rows and the counters flip at once; a failed
+  // request rolls them back to the server's truth
+  const before = readToggle ? emails.filter((x) => ids.includes(x.id)).map((x) => [x, x.is_read]) : [];
+  if (readToggle) {
+    for (const [em] of before) em.is_read = on;
+    for (const r of listScroll?.querySelectorAll('.email-row') ?? []) {
+      if (ids.includes(r.dataset.id)) r.classList.toggle('is-unread', !on);
+    }
+  }
+  const refilter = readToggle && (box === 'unread' || filter === 'unread' || sortBy === 'unread');
+  const done = () => {
     selected.clear();
     selecting = false;
-    drawList();
-    drawBulkBar();
+    if (refilter) drawList();
+    syncSelectionUI();
+  };
+  if (readToggle) done();
+  try {
+    await api.post('/api/emails/bulk', { ids, action, folder_id: fid });
+    toast(t('saved'), 'ok', 1400);
+    if (!readToggle) done();
     // unread badges, per-account counts and the list itself stay honest
-    loadAddresses();
-  } catch (e) { toast(errText(e), 'err'); }
+    loadAddresses(true);
+  } catch (e) {
+    if (readToggle) {
+      for (const [em, was] of before) em.is_read = was;
+      for (const r of listScroll?.querySelectorAll('.email-row') ?? []) {
+        const prev = before.find(([em]) => em.id === r.dataset.id)?.[1];
+        if (prev !== undefined) r.classList.toggle('is-unread', !prev);
+      }
+      drawBar();
+    } else {
+      drawBulkBar();
+    }
+    toast(errText(e), 'err');
+  }
 }
 
 // v3.2.5 — one letter leaves the screen at once; the DELETE request itself
@@ -1240,6 +1296,10 @@ function drawList() {
   // same row under the eye (anchor by id instead of a raw scrollTop, which
   // jumped by one row height whenever the list grew at the top)
   const keep = listScroll.scrollTop;
+  // measured BEFORE the rows are removed — a repaint over an existing list
+  // must never replay the one-time staggered entrance (that animation is
+  // what made a plain selection click look like the page jumped)
+  const hadRows = !!listScroll.querySelector('.email-row');
   const oldBox = listScroll.getBoundingClientRect();
   let anchorId = null;
   let anchorOff = 0;
@@ -1317,7 +1377,6 @@ function drawList() {
   }
   // rows that arrive after a skeleton (or an empty hand-off) get the one-time
   // staggered entrance — repaints from background refreshes stay perfectly still
-  const hadRows = !!listScroll.querySelector('.email-row');
   visible.forEach((em, i) => {
     const row = emailRow(em);
     if (!hadRows) row.style.setProperty('--i', String(i));
@@ -1750,8 +1809,7 @@ function toggleSelect(id) {
   if (selected.has(id)) selected.delete(id); else selected.add(id);
   vibrate(5);
   if (!selected.size) selecting = false;
-  drawList();
-  drawBulkBar();
+  syncSelectionUI();
 }
 
 // ---------- the floating context menu (right-click / kebab) ----------
@@ -1945,7 +2003,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); shortcutsModal();
   }
   else if (e.key === 'Escape') {
-    if (selected.size || selecting) { selected.clear(); selecting = false; drawList(); drawBulkBar(); }
+    if (selected.size || selecting) clearSelection();
   }
 });
 

@@ -1,7 +1,7 @@
 // Cmail — 2FA vault: named TOTP entries with live codes, glyphs and account scoping
 import { api, state, errText } from '../api.js';
 import { t } from '../i18n.js';
-import { h, clear, icon, toast, modal, confirmBox, copyText, esc, glyphs, glyphCats, glyphTile, vibrate, fmtCountdown, lockBadge, avatarColor } from '../ui.js';
+import { h, clear, icon, toast, modal, confirmBox, copyText, esc, glyphs, glyphCats, glyphTile, vibrate, fmtCountdown, lockBadge, avatarColor, dropdown } from '../ui.js';
 import { invalidateAccounts } from '../app.js';
 
 const COLORS = { violet: '#a78bfa', sky: '#38bdf8', mint: '#34d399', amber: '#fbbf24', rose: '#fb7185' };
@@ -104,6 +104,15 @@ export async function renderVault(root) {
   root.append(view);
 
   await api.get('/api/addresses').then((r) => state.addresses = r.addresses ?? []).catch(() => {});
+  // v3.3.5 — a direct landing on the vault (reload, bookmark, shared link)
+  // has no account chosen yet: honour the saved mailbox when it still exists,
+  // otherwise open the first one, so the room always has an identity
+  let savedAcct = null;
+  try { savedAcct = localStorage.getItem('cmail_acct'); } catch { /* private mode */ }
+  if (!state.currentAddressId || !(state.addresses ?? []).some((a) => a.id === state.currentAddressId)) {
+    state.currentAddressId = (savedAcct && (state.addresses ?? []).some((a) => a.id === savedAcct))
+      ? savedAcct : (state.addresses?.[0]?.id ?? null);
+  }
   // grants for addresses that no longer exist are quietly retired
   pruneTempAuth();
   // a guest landing straight on the vault picks its first shared mailbox —
@@ -149,11 +158,70 @@ export async function renderVault(root) {
     const a = (state.addresses ?? []).find((x) => x.id === state.currentAddressId);
     if (!a) return;
     const locked = a.kind === 'temp' && !tempAuthorized(a.id);
+    // v3.3.5 — with more than one mailbox the identity chip is the switch:
+    // pick another account right here and the vault reloads for it, without
+    // ever leaving the room (the inbox follows on the next visit)
+    const multi = (state.addresses ?? []).length > 1;
+    idChip.className = `vault-id ${multi ? 'vault-id--btn' : ''}`.trim();
+    if (multi) {
+      idChip.setAttribute('role', 'button');
+      idChip.tabIndex = 0;
+      idChip.title = t('acctSwitch');
+      idChip.setAttribute('aria-label', t('acctSwitch'));
+      idChip.setAttribute('aria-haspopup', 'menu');
+      idChip.onclick = (e) => { e.stopPropagation(); openAcctMenu(idChip); };
+      idChip.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openAcctMenu(idChip); } };
+    } else {
+      idChip.removeAttribute('role');
+      idChip.removeAttribute('tabindex');
+      idChip.removeAttribute('title');
+      idChip.removeAttribute('aria-label');
+      idChip.removeAttribute('aria-haspopup');
+      idChip.onclick = null;
+      idChip.onkeydown = null;
+    }
     idChip.append(
       h('span', { class: 'email-row__ava', style: { background: avatarColor(a.address), width: '30px', height: '30px', borderRadius: '10px', fontSize: '12.5px' } }, (a.label || a.address).slice(0, 1).toUpperCase()),
       h('span', { class: 'vault-id__addr mono' }, a.address),
       h('span', { class: `kind-tag kind-tag--${a.kind === 'temp' ? 'temp' : 'perm'}` }, a.kind === 'temp' ? t('temporary') : t('permanent')),
-      a.kind === 'temp' ? lockBadge(locked ? 'frozen' : 'flame', locked ? t('vaultFrozen') : t('vaultFlame')) : '');
+      a.kind === 'temp' ? lockBadge(locked ? 'frozen' : 'flame', locked ? t('vaultFrozen') : t('vaultFlame')) : '',
+      multi ? h('span', { class: 'vault-id__chev' }, icon('chevron')) : '');
+  }
+
+  function openAcctMenu(anchor) {
+    const list = state.addresses ?? [];
+    if (list.length < 2) return;
+    dropdown(anchor, list.map((a) => ({
+      icon: a.id === state.currentAddressId ? 'check' : 'user',
+      label: `${a.label ? `${a.label} · ` : ''}${a.address}`,
+      fn: () => { switchVaultAccount(a.id); },
+    })));
+  }
+
+  // switch the vault's account in place: identity, entries, folders, add key
+  // and the per-account filter all move to the chosen mailbox together
+  async function switchVaultAccount(id) {
+    if (!id || id === state.currentAddressId) return;
+    state.currentAddressId = id;
+    try { localStorage.setItem('cmail_acct', id); } catch { /* private mode */ }
+    vibrate(6);
+    fscope = 'all';
+    searchIn.value = '';
+    entries = [];
+    folders = [];
+    const act = (state.addresses ?? []).find((a) => a.id === id);
+    state.unread = act?.unread ?? 0;
+    window.dispatchEvent(new CustomEvent('cmail:unread-changed', { detail: state.unread }));
+    window.dispatchEvent(new CustomEvent('cmail:account-switched'));
+    invalidateAccounts();
+    const av = document.getElementById('acct-avatar');
+    if (av) av.textContent = (act ? (act.label || act.address) : '?').slice(0, 1).toUpperCase();
+    // paint the new shell at once — the previous account's cards never linger
+    drawIdChip();
+    refreshAddBtn();
+    drawFchips();
+    draw();
+    await load();
   }
 
   function drawFchips() {

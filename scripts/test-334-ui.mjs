@@ -145,7 +145,7 @@ ok('bundle embeds boot.js, the view fix, the bell fix and the new strings',
 ok('bundle carries the transform-only loadbar keyframes', bundle.includes('@keyframes loadslideRtl'));
 ok('bundle embeds the intro, the new cursor wardrobe, frame injection and the notifications fix',
   bundle.includes('cmail_intro_done') && bundle.includes('cm-cursor-frame') && bundle.includes('cursorBolt') && bundle.includes('.compose-fab {\n  position: fixed !important; z-index: 86;') && !bundle.includes('bgRow'));
-ok('package stays at version 3.3.4', JSON.parse(read('package.json')).version === '3.3.4');
+ok('package stays at version 3.3.5', JSON.parse(read('package.json')).version === '3.3.5');
 
 console.log(`\n=== ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

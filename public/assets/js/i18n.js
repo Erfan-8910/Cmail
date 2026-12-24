@@ -1346,6 +1346,8 @@ export const dict = {
     langCurrent: 'انتخاب‌شده',
     langApplied: 'زبان ذخیره شد',
     introLangZhD: 'چینی — چپ‌به‌راست با فونت سیستمی چینی',
+    acctSwitch: 'تغییر حساب',
+    devOthers: 'دستگاه‌های دیگر',
   },
   en: {
     appName: 'Cmail',
@@ -2693,6 +2695,8 @@ export const dict = {
     langCurrent: 'Selected',
     langApplied: 'Language saved',
     introLangZhD: 'Chinese — left-to-right with the system Chinese typeface',
+    acctSwitch: 'Switch account',
+    devOthers: 'Other devices',
   },
   zh: {
     appName: 'Cmail',
@@ -4040,6 +4044,8 @@ export const dict = {
     langCurrent: '已选择',
     langApplied: '语言已保存',
     introLangZhD: '中文 — 从左到右，使用系统中文字体',
+    acctSwitch: '切换账号',
+    devOthers: '其他设备',
   },
 };
 

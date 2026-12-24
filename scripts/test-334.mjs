@@ -158,7 +158,7 @@ ok('both languages carry every Simple-mode string',
   needed.filter((k) => !faBlock.includes(`${k}:`) || !enBlock.includes(`${k}:`)).join(','));
 
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-ok('package version is 3.3.4', pkg.version === '3.3.4', pkg.version);
+ok('package version is 3.3.5', pkg.version === '3.3.5', pkg.version);
 const bundlePath = join(ROOT, 'worker.js');
 const bundle = existsSync(bundlePath) ? readFileSync(bundlePath, 'utf8') : '';
 ok('built worker carries the perf module, the lite CSS and the 3.3.4 stamp',
