@@ -14,7 +14,7 @@
 # Changelog
 
 Every release of Cmail, newest first. The human stories live in
-[README.md](README.md#whats-new-in-334) and [README.fa.md](README.fa.md);
+[README.md](README.md#whats-new-in-335) and [README.fa.md](README.fa.md);
 this file is the ledger.
 
 ## 3.3.4 — Review of PR #3, README round, merge and release — 2026-12-23

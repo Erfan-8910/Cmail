@@ -2,9 +2,9 @@
 
 # Deploying Cmail
 
-**From zero to your own mail ecosystem — three routes, one outcome.**
+**From zero to your own mail ecosystem — four routes, one outcome.**
 
-[نصب به فارسی](docs/DEPLOY.fa.md) · [Usage guide](docs/USAGE.md) · [Back to README](../README.md)
+[نصب به فارسی](DEPLOY.fa.md) · [Usage guide](USAGE.md) · [Back to README](../README.md)
 
 </div>
 
@@ -119,7 +119,7 @@ npx wrangler secret put APP_SECRET     # a long random string
 npx wrangler deploy
 ```
 
-The CLI path applies tables as migrations (`0001`–`0005`); to build everything in one shot instead: `npx wrangler d1 execute cmail-db --remote --file=schema.sql`.
+The CLI path applies tables as migrations (`0001`–`0018`); to build everything in one shot instead: `npx wrangler d1 execute cmail-db --remote --file=schema.sql`.
 
 Then in the dashboard: your domain → **Email → Email Routing** → enable it → **Catch-all address → Action: Send to Worker → cmail**.
 
@@ -134,7 +134,7 @@ If you ever need to build the schema outside the app, there is exactly one file:
 
 - **its comments carry no semicolons and no quotes** — the exact thing that derailed the Console's statement splitter and produced the "errors and won't import" reports;
 - **every statement is `IF NOT EXISTS`** — on a fresh, half-built, or already-complete database, pasting it again never errors;
-- it carries the final shape of all 11 tables and 15 indexes, domain-lifecycle columns included.
+- it carries the final shape of all 16 tables and 29 indexes, domain-lifecycle columns included.
 
 Run it from the dashboard: **Storage & Databases → D1 → cmail-db → Console** → paste the whole file → Execute. Done. Interrupted halfway? Paste it again — it picks up exactly where the run left off.
 
@@ -214,6 +214,6 @@ SELECT username FROM users;
 
 <div align="center">
 
-[Usage guide](docs/USAGE.md) · [Back to README](../README.md)
+[Usage guide](USAGE.md) · [Back to README](../README.md)
 
 </div>

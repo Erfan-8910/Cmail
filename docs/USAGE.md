@@ -4,7 +4,7 @@
 
 **Everyday use, shortcuts, troubleshooting — the owner's manual.**
 
-[راهنمای استفاده به فارسی](docs/USAGE.fa.md) · [Deploy guide](docs/DEPLOY.md) · [Back to README](../README.md)
+[راهنمای استفاده به فارسی](USAGE.fa.md) · [Deploy guide](DEPLOY.md) · [Back to README](../README.md)
 
 </div>
 
@@ -12,7 +12,7 @@
 
 ## The inbox
 
-The mail screen has three panes: **inboxes** on the side, the **list** in the middle, the **reader** on the other side. On phones the panes fold into drawers — nothing is lost, it just tucks away.
+The mail screen is built around one living inbox card: the inbox and folder rail sits on the side, while the card carries an identity oval, filter chips with live counts, smart sort and single-line rows. Opening a letter gives it its own page with a back button and older/newer arrows. On phones the sidebar folds into a drawer and the right-click menu docks as a bottom sheet — nothing is lost, it just tucks away.
 
 ### All inboxes, one stream
 
@@ -20,7 +20,7 @@ The first entry in the sidebar is **All inboxes**: every mailbox streamed into o
 
 ### It breathes on its own
 
-Every 15 seconds the inbox quietly checks for new mail. Something landed? It slides in at the top with a soft highlight, the unread badges update everywhere, and a small toast lets you know. No refresh rituals — though the refresh button is still there for the impatient.
+Every 10 seconds the inbox quietly checks for new mail. Something landed? It slides in at the top with a soft highlight, the unread badges update everywhere, and a small toast lets you know. No refresh rituals — though the refresh button is still there for the impatient.
 
 ### Reading
 
@@ -32,7 +32,7 @@ Under every message lives a personal note — five colors, auto-saved, searchabl
 
 ### Star, mark, delete
 
-Star from the row, from the row's ⋮ menu, or with the keyboard. Multi-select works with checkboxes, long-press on touch, or `x` on the keyboard; the bulk bar does read/delete/clear.
+Star from the row, from the row's ⋮ menu, or with the keyboard. Multi-select works with checkboxes, long-press on touch, or `x` on the keyboard; the bulk strip overlays the toolbar and does mark read / mark unread, move, delete and clear, without moving the list.
 
 ## Inboxes and addresses
 
@@ -115,11 +115,11 @@ Press <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> anywhere: jump to any page, switch inboxe
 
 ## Make it yours
 
-**Settings → Appearance:** **Display mode** — Full glass or **Simple (lite)** for weak systems; Dark or Daylight, fourteen named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns full glass + dark + green in one press), Persian (RTL) or English — all applied instantly and remembered.
+**Settings → Appearance:** **Display mode** — Full glass or **Simple (lite)** for weak systems; Dark or Daylight, twelve named color palettes (the rail on the right lists every section with its own description; the search box filters the cards of the pane; *Reset appearance* returns full glass + dark + green in one press), English, فارسی (RTL) or 简体中文 — all applied instantly and remembered.
 
 **First-run intro:** the first time Cmail opens it shows a three-step welcome (welcome → preferences → ready) with a live preview card: language and direction, Dark/Daylight, Full glass or Simple, accent colour, and cursor design and size. Each pick explains itself and applies immediately; Simple mode grays out the cursor choices. Escape or Skip closes it, and **Settings → Appearance → Show intro again** replays it whenever you like.
 
-**Custom pointer:** eleven designs (Default plus the app's own set, including Bolt, Little ghost, Rocket and Crown) with a small/medium/large dial. The follower tracks the raw pointer event directly, hides over text fields, stays active inside the email reader frame (a matching static SVG cursor is injected there), and steps aside whenever Simple mode is on — the cursor card dims its controls and says why.
+**Custom pointer:** eleven designs (Default plus the app's own set, including Bolt, Little ghost, Rocket and Crown) with a small/standard/large dial. The follower is matched to the standard OS cursor size and glides smoothly on one animation loop, appears only with a real mouse, hides over text fields, stays active inside the email reader frame (a matching static SVG cursor is injected there), and steps aside whenever Simple mode is on — the cursor card dims its controls and says why.
 
 **Mail list controls:** the chips above the list filter it to **All**, **Unread**, **Starred** or **Attachments** (each with its live count); the sort key beside them switches **Newest first / Oldest first / Sender (A–Z) / Unread first** and remembers the choice on the device. The search box has its own clear key. On phones, long-press a letter (or press the select key) to enter selection mode: the avatar becomes a checkbox and bulk actions scroll sideways in one strip. Rows show a circular colored avatar, the sender and a smart date (time today, Yesterday, short date, year), the subject, the snippet and the star/attachment/note flags.
 
@@ -208,19 +208,19 @@ Everything is in your single D1 database. Export a full SQL snapshot from the da
 <details>
 <summary><b>worker.js is large — is that a problem?</b></summary>
 
-No. It is ~1.2 MB because the entire interface (logos, fonts, icons) is embedded; after the gzip Cloudflare applies automatically it shrinks to ~470 KB and sits comfortably inside free-plan limits. In exchange: no separate files, no extra bindings.
+No. It is ~2.5 MB because the entire interface (logos, fonts, icons) is embedded; after the gzip Cloudflare applies automatically it shrinks to ~900 KB and sits comfortably inside free-plan limits. In exchange: no separate files, no extra bindings.
 </details>
 
 <details>
 <summary><b>Does the auto-refresh drain my battery / API limits?</b></summary>
 
-No. It is one small JSON request every 15 seconds while the tab is visible, paused when the tab is hidden or an overlay is open. Workers free tier is 100,000 requests/day — months of idling would not dent it.
+No. It is one small JSON request every 10 seconds while the tab is visible, paused when the tab is hidden or an overlay is open. Workers free tier is 100,000 requests/day — months of idling would not dent it.
 </details>
 
 ---
 
 <div align="center">
 
-[Deploy guide](docs/DEPLOY.md) · [Back to README](../README.md)
+[Deploy guide](DEPLOY.md) · [Back to README](../README.md)
 
 </div>

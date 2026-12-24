@@ -4,7 +4,7 @@
 
 **از صفر تا اکوسیستم ایمیل خودت — چهار مسیر، یک نتیجه.**
 
-[English deployment](docs/DEPLOY.md) · [راهنمای استفاده](docs/USAGE.fa.md) · [بازگشت به README](../README.fa.md)
+[English deployment](DEPLOY.md) · [راهنمای استفاده](USAGE.fa.md) · [بازگشت به README](../README.fa.md)
 
 </div>
 
@@ -119,7 +119,7 @@ npx wrangler secret put APP_SECRET     # یک رشتهٔ تصادفی بلند
 npx wrangler deploy
 ```
 
-مسیر CLI جدول‌ها را به‌شکل مایگریشن اعمال می‌کند (`0001` تا `0005`)؛ اگر همه را یک‌جا می‌خواهی: `npx wrangler d1 execute cmail-db --remote --file=schema.sql`.
+مسیر CLI جدول‌ها را به‌شکل مایگریشن اعمال می‌کند (`0001` تا `0018`)؛ اگر همه را یک‌جا می‌خواهی: `npx wrangler d1 execute cmail-db --remote --file=schema.sql`.
 
 بعد در داشبورد: دامنه‌ات → **Email → Email Routing** → فعالش کن → **Catch-all address → Action: Send to Worker → cmail**.
 
@@ -134,7 +134,7 @@ npx wrangler deploy
 
 - **کامنت‌هایش نه نقطه‌ویرگول دارند و نه گیومه** — همان چیزی که جداکنندهٔ دستور Console را گمراه می‌کرد و گزارش‌های «خطا می‌دهد و وارد نمی‌شود» را می‌ساخت؛
 - **همهٔ دستورهایش `IF NOT EXISTS` دارند** — روی دیتابیس تازه، نیمه‌کاره یا کامل، دوباره paste کردنش هیچ‌وقت خطا نمی‌دهد؛
-- شکل نهایی هر ۱۱ جدول و ۱۵ ایندکس را دارد، ستون‌های چرخهٔ حیات دامنه هم شامل می‌شود.
+- شکل نهایی هر ۱۶ جدول و ۲۹ ایندکس را دارد، ستون‌های چرخهٔ حیات دامنه هم شامل می‌شود.
 
 از داشبورد اجرایش کن: **Storage & Databases → D1 → cmail-db → Console** → کل فایل را paste کن → Execute. تمام. وسط کار قطع شد؟ دوباره paste کن — از همان‌جا که مانده ادامه می‌دهد.
 
@@ -214,6 +214,6 @@ SELECT username FROM users;
 
 <div align="center" dir="rtl">
 
-[راهنمای استفاده](docs/USAGE.fa.md) · [بازگشت به README](../README.fa.md)
+[راهنمای استفاده](USAGE.fa.md) · [بازگشت به README](../README.fa.md)
 
 </div>
