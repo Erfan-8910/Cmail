@@ -97,7 +97,7 @@ ok('device names and sending intro read from the dictionary', settingsJs.include
 console.log('== contributors ==');
 ok('English README embeds the live contrib.rocks image', readmeEn.includes('https://contrib.rocks/image?repo=Erfan-8910/Cmail') && readmeEn.includes('## Contributors'));
 ok('Persian README embeds the live contrib.rocks image', readmeFa.includes('https://contrib.rocks/image?repo=Erfan-8910/Cmail') && readmeFa.includes('مشارکت‌کنندگان'));
-ok('both READMEs thank iamoio for Simplified Chinese', readmeEn.includes('iamoio') && readmeEn.includes('Simplified Chinese') && readmeFa.includes('iamoio') && readmeFa.includes('چینی'));
+ok('READMEs credit iamoio by name without thank-you prose', readmeEn.includes('iamoio') && readmeEn.includes('Simplified Chinese ·') && readmeFa.includes('iamoio') && readmeFa.includes('چینیِ ساده ·') && !/thank you to \[\*\*iamoio/.test(readmeEn));
 ok('each README keeps its own images', readmeEn.includes('climind-promo-en.png') && !readmeEn.includes('climind-promo-fa.png') && readmeFa.includes('climind-promo-fa.png') && !readmeFa.includes('climind-promo-en.png'));
 
 // ---------- 6) built worker ----------

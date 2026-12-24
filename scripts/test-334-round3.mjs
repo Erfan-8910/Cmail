@@ -99,7 +99,7 @@ ok('every new string exists in both Persian and English', ['filterBy', 'filterAl
 
 // ---------- 7) version + built bundle ----------
 console.log('\n== bundle ==');
-ok('package and version stay at 3.3.4', JSON.parse(read('package.json')).version === '3.3.4');
+ok('package and version stay at 3.3.5', JSON.parse(read('package.json')).version === '3.3.5');
 const bundlePath = join(ROOT, 'worker.js');
 const bundle = existsSync(bundlePath) ? readFileSync(bundlePath, 'utf8') : '';
 ok('built bundle embeds the new mail list, cursor states, sending fields and domain guide', bundle.includes('mail-filter__n') && bundle.includes('cur-fx__ring') && bundle.includes('st-ident__fields') && bundle.includes('domGuideWhatT') && bundle.includes('route3.mx.cloudflare.net') && bundle.includes('addDomErrBad'));

@@ -162,9 +162,29 @@ function buildFollower(id) {
   return fx;
 }
 
+// v3.3.5 — the follower glides: every pointer sample sets the target, one
+// rAF loop eases the drawn position toward it (about 2–3 frames behind the
+// hand, snapping exactly when close). A brand-new show starts on the spot,
+// so the pointer never flies in from the corner.
+let tx = 0, ty = 0, cx = 0, cy = 0, rafId = 0, hasPos = false;
+function paintFx() {
+  fx.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+}
+function tickFx() {
+  rafId = 0;
+  if (!fx) return;
+  if (!visible) { cx = tx; cy = ty; return; }
+  const dx = tx - cx, dy = ty - cy;
+  if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3) { cx = tx; cy = ty; paintFx(); return; }
+  cx += dx * 0.5; cy += dy * 0.5;
+  paintFx();
+  rafId = requestAnimationFrame(tickFx);
+}
 function place() {
   if (!fx) return;
-  fx.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+  tx = px; ty = py;
+  if (!hasPos || !visible) { cx = tx; cy = ty; hasPos = true; paintFx(); return; }
+  if (!rafId) rafId = requestAnimationFrame(tickFx);
 }
 
 function applyStateClass(state) {
@@ -186,6 +206,7 @@ function showFx() {
 function hideFx() {
   if (!fx || !visible) return;
   visible = false;
+  hasPos = false;
   fx.classList.remove('is-in', 'is-hand', 'is-press', 'is-busy', ...STATE_CLASSES);
   fx.dataset.state = busy ? 'busy' : 'default';
 }
@@ -197,11 +218,11 @@ function cursorDataUri(id) {
   const c = DESIGNS[id];
   if (!c) return '';
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30">` +
-    `<circle cx="15" cy="15" r="11.2" fill="${c.hue}" fill-opacity=".22"/>` +
-    `<circle cx="15" cy="15" r="9.2" fill="${c.hue}" fill-opacity=".34" stroke="${c.hue}" stroke-width="1.3"/>` +
-    `<g transform="translate(9.5 9.5) scale(.458)" style="color:${c.hue}">${c.glyph}</g></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 15 15`;
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">` +
+    `<circle cx="16" cy="16" r="12" fill="${c.hue}" fill-opacity=".22"/>` +
+    `<circle cx="16" cy="16" r="9.8" fill="${c.hue}" fill-opacity=".34" stroke="${c.hue}" stroke-width="1.4"/>` +
+    `<g transform="translate(10.2 10.2) scale(.489)" style="color:${c.hue}">${c.glyph}</g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16`;
 }
 
 function frameCursorAllowed() {

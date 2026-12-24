@@ -46,7 +46,7 @@ What you get is a personal mail space you genuinely own: the domain, the data, t
 
 ## Screenshots
 
-All screenshots below are captured from the current **3.3.4** build in English.
+All screenshots below are captured from the current **3.3.5** build in English.
 
 ### 📬 Inbox, reader and right-click
 
@@ -158,19 +158,18 @@ All screenshots below are captured from the current **3.3.4** build in English.
 |---|
 | <img src="docs/img/en/mobile.png" width="300" alt="Mobile inbox with floating glass pill tabs"> <img src="docs/img/en/mobile-reader.png" width="300" alt="Mobile reader — full-width letter, fixed action bar, next and previous"> |
 
-## What's new in 3.3.4
+## What's new in 3.3.5
 
-- 🪶 **Simple (lite) mode** — Settings → Appearance → Display mode → Simple. It swaps the moving stage, grain, backdrop blurs, decorative animation and custom pointer for flat, opaque cards and native controls. It opens in Daylight, keeps every feature, and remembers the choice on the device. Weak systems are recognised automatically (`prefers-reduced-motion`, Save-Data, 2 GB memory or 2 cores).
-- 🌙 **Idle and hidden tabs stop painting.** After 8 quiet seconds decorative ambient animation pauses; the first pointer, key, wheel, touch or scroll wakes it. A hidden tab pauses at once and catches up when it returns.
-- 🪄 **First-run intro** — a three-step welcome with a live preview: language, theme, display mode, accent and cursor, each applied at once. Replay it from Settings → Appearance.
-- 🌍 **Simplified Chinese is complete and first class.** The **简体中文** dictionary has the same keys and placeholders as English and Persian (1345 keys each), natural Simplified Chinese, Chinese dates and numbers, a CJK font stack and left-to-right layout. Language cards in the intro and Settings show English, فارسی and 简体中文 with native names, sample lines and direction, and apply at once without reloading. Settings updates in place without a full redraw.
-- 📱 **The phone rebuild** — floating glass pill tabs with a gliding indicator, a drawer sidebar, bounded modals, zero horizontal overflow from 320 px, and record layout stability.
-- 📬 **Gmail-style mail list** — coloured avatars, bold unread rows, two-line phone rows, smart dates, filter chips with live counts, sort menu, bulk selection and per-filter empty states.
-- ✉️ **Compose, sending and notifications** — compact bounded compose sheet with pinned Send, guided sending room with «Check API», composer «Sending via» picker, deliverability card, reliable bell and Chrome notifications, working Notifications tab and parallel settings loading.
-- 🖱️ **Cursor wardrobe, intro and speed** — eleven hand-drawn pointer designs with a size dial, a direct `pointerrawupdate` follower, reduced-motion support everywhere, and a quieter idle room.
-- 🌐 **Add domain, step by step** — a shared guide in the Add-domain modal, connect wizard, DNS guide and dossier, with the exact records, copy buttons, result states and common mistakes.
+- 🔔 **The bell finishes the job** — opening a reported letter from the bell panel marks it seen and read at once: the badge drops, the row turns seen, the panel updates, in all three languages.
+- 🖱️ **Selection that stays still** — picking letters no longer scrolls or reflows the list: rows flip in place, the bulk strip overlays the toolbar, and «Clear» (or Escape) empties the selection, unchecks every row and hides the strip. Bulk actions mark read *and* unread with live counters.
+- 🎯 **Crisp rows** — sender, subject and preview are clamped in their own tracks (`min-width: 0`, ellipsis, `overflow: hidden`) and can never slide under the round avatar, in LTR or RTL.
+- 🪄 **Pointer matched to the OS** — the follower is standard-cursor sized, glides smoothly on one rAF loop, appears only when a mouse is present and never in Simple mode.
+- ☀️ **A lighter light theme** — no backdrop blur, quieter shadows and insets, opaque panels, and no idle ambient loops; it still looks like Cmail.
+- 💻 **Devices & sessions, reorganised** — «This device» and «Other devices» are separate groups; device, browser, IP and sign-in time each read clearly, actions line up, and «Kick others» hides when there is no one else.
+- 🔐 **Switch account inside the vault** — the identity chip opens the account list and reloads the vault (entries, folders, per-account filter) for the chosen mailbox without leaving the page.
+- 📐 **Holds from 320 to 1920** — safer grid/flex boxes, dynamic viewport height, safe-area gutters and a landscape rule; verified across ten widths, both orientations, three languages, both themes and Simple mode.
 
-Tested: `tsc` clean, i18n parity **1345/1345** (fa · en · zh), v3.3.4 suite **31/31**, UI suite **61/61**, round 3 suite **54/54**, round 4 suite **63/63**, Simplified Chinese suite **43/43**. Full release history lives in [CHANGELOG.md](CHANGELOG.md).
+Tested: `tsc` clean, i18n parity **1347/1347** (fa · en · zh), v3.3.4 suite **31/31**, UI suite **61/61**, round 3 suite **54/54**, round 4 suite **63/63**, Simplified Chinese suite **43/43**, v3.3.5 suite **53/53**. Full release history lives in [CHANGELOG.md](CHANGELOG.md).
 
 ## Who is it for?
 
@@ -203,10 +202,10 @@ npx wrangler secret put APP_SECRET     # a long random string
 npx wrangler deploy
 ```
 
-Then open the Worker address: Cmail shows a setup gate that walks through the admin account, the domain and Email Routing. On the graphical path, paste the prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.3.4/worker.js) into the Worker editor, bind the D1 database as `DB`, add `APP_SECRET`, and deploy.
+Then open the Worker address: Cmail shows a setup gate that walks through the admin account, the domain and Email Routing. On the graphical path, paste the prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.3.5/worker.js) into the Worker editor, bind the D1 database as `DB`, add `APP_SECRET`, and deploy.
 
-- **Prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.3.4/worker.js)** — the entire application in one file (about 2.5 MB). This is all the graphical install needs.
-- **Full package v3.3.4:** [`cmail-3.3.4-src.zip`](https://github.com/Erfan-8910/Cmail/releases/download/v3.3.4/cmail-3.3.4-src.zip) — sources, [`schema.sql`](schema.sql), [`migrations/`](migrations) and scripts, built from the tagged source.
+- **Prebuilt [`worker.js`](https://github.com/Erfan-8910/Cmail/releases/download/v3.3.5/worker.js)** — the entire application in one file (about 2.5 MB). This is all the graphical install needs.
+- **Full package v3.3.5:** [`cmail-3.3.5-src.zip`](https://github.com/Erfan-8910/Cmail/releases/download/v3.3.5/cmail-3.3.5-src.zip) — sources, [`schema.sql`](schema.sql), [`migrations/`](migrations) and scripts, built from the tagged source.
 - **All versions:** [Releases](https://github.com/Erfan-8910/Cmail/releases)
 - **Just the database shape:** [`schema.sql`](schema.sql) — console-proof and re-runnable.
 
@@ -260,7 +259,8 @@ Thanks to everyone who makes Cmail better. The picture below is generated live f
 
 </div>
 
-**Simplified Chinese (简体中文)** — thank you to [**iamoio**](https://github.com/iamoio) for the complete zh dictionary, first-class Chinese formatting and direction, and the three-language cards.
+
+<sub>Simplified Chinese · <a href="https://github.com/iamoio">iamoio</a></sub>
 
 ## License
 
